@@ -279,33 +279,52 @@ class ZfsNode(ExecuteNode):
             :type datasets: list[ZfsContainer]
         """
 
-        pools = {} # type: dict[str, list[ZfsSnapshot]]
+        pools = {}  # type: dict[str, list[tuple[ZfsContainer, ZfsSnapshot]]]
+        existing_names = []  # type: list[str]
+        to_create = []  # type: list[tuple[ZfsContainer, str]]
 
-        # collect snapshots that we want to make, per pool
+        # collect snapshots that we want to make
         # self.debug(datasets)
         for dataset in datasets:
             if not dataset.is_changed_ours(min_changed_bytes):
                 dataset.verbose("No changes since {}".format(dataset.our_snapshots[-1].suffix))
                 continue
 
+            full_name = dataset.name + "@" + snapshot_name
+            if any(s.name == full_name for s in dataset.snapshots):
+                existing_names.append(full_name)
+            else:
+                to_create.append((dataset, full_name))
+
+        if existing_names and to_create:
+            missing_names = [name for _, name in to_create]
+            raise Exception(
+                "Snapshot {} already exists for some datasets ({}) but not others ({}); "
+                "refusing to create inconsistent partial snapshots.".format(
+                    snapshot_name, ", ".join(existing_names), ", ".join(missing_names)
+                )
+            )
+
+        if existing_names:
+            self.verbose("Snapshots {} already exist: skipping snapshotting.".format(snapshot_name))
+            return
+
+        if not to_create:
+            self.verbose("No changes anywhere: not creating snapshots.")
+            return
+
+        for dataset, full_name in to_create:
             # force_exist, since we're making it
-            snapshot = self.get_snapshot(dataset.name + "@" + snapshot_name, force_exists=True)
+            snapshot = self.get_snapshot(full_name, force_exists=True)
 
             if self.readonly:
                 snapshot.simulate_properties()
-
 
             pool = dataset.split_path()[0]
             if pool not in pools:
                 pools[pool] = []
 
-            pools[pool].append(snapshot)
-
-            dataset.cache_snapshot_bookmark(snapshot, force=self.readonly)
-
-        if not pools:
-            self.verbose("No changes anywhere: not creating snapshots.")
-            return
+            pools[pool].append((dataset, snapshot))
 
         try:
             for cmd in pre_snapshot_cmds:
@@ -313,15 +332,18 @@ class ZfsNode(ExecuteNode):
                 self.run(cmd=shlex.split(cmd), readonly=False)
 
             # create consistent snapshot per pool
-            for (pool_name, snapshots) in pools.items():
+            for (pool_name, pool_entries) in pools.items():
                 cmd = ["zfs", "snapshot"]
                 for snapshot_property in set_snapshot_properties:
                     cmd += ['-o', snapshot_property]
 
-                cmd.extend(map(lambda snapshot_: snapshot_.name, snapshots))
+                cmd.extend(map(lambda entry: entry[1].name, pool_entries))
 
                 self.verbose("Creating snapshots {} in pool {}".format(snapshot_name, pool_name))
                 self.run(cmd, readonly=False)
+
+                for (dataset, snapshot) in pool_entries:
+                    dataset.cache_snapshot_bookmark(snapshot, force=self.readonly)
 
         finally:
             for cmd in post_snapshot_cmds:

@@ -115,7 +115,7 @@ test_target1
                         (selected_datasets, excluded_datasets) = node.selected_datasets(property_name="autobackup:test",
                                                                                         exclude_paths=[],
                                                                                         exclude_unchanged=0)
-                        node.consistent_snapshot(selected_datasets, "test-1",
+                        node.consistent_snapshot(selected_datasets, "test-2",
                                                  0,
                                                  pre_snapshot_cmds=["echo pre1", "false", "echo pre2"],
                                                  post_snapshot_cmds=["echo post1", "false", "echo post2"]
@@ -131,14 +131,15 @@ test_target1
             with OutputIO() as buf:
                 with redirect_stdout(buf):
                     with self.assertRaises(ExecuteError):
-                        # same snapshot name as before so it fails
+                        # invalid snapshot property so zfs snapshot fails
                         (selected_datasets, excluded_datasets) = node.selected_datasets(property_name="autobackup:test",
                                                                                         exclude_paths=[],
                                                                                         exclude_unchanged=0)
-                        node.consistent_snapshot(selected_datasets, "test-1",
+                        node.consistent_snapshot(selected_datasets, "test-3",
                                                  0,
                                                  pre_snapshot_cmds=["echo pre1", "echo pre2"],
-                                                 post_snapshot_cmds=["echo post1", "echo post2"]
+                                                 post_snapshot_cmds=["echo post1", "echo post2"],
+                                                 set_snapshot_properties=["invalid_property_without_value"]
                                                  )
 
                 print(buf.getvalue())
