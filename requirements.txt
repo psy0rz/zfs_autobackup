@@ -1,5 +1,4 @@
 colorama
 coverage
 python-coveralls
-unittest2
 mock

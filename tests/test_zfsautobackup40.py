@@ -1,7 +1,7 @@
 from basetest import *
 
 
-class TestZfsAutobackup40(unittest2.TestCase):
+class TestZfsAutobackup40(unittest.TestCase):
     """various new 4.0 features"""
 
     def setUp(self):
@@ -61,7 +61,7 @@ class TestZfsAutobackup40(unittest2.TestCase):
             self.assertFalse(ZfsAutobackup("test test_target1 --no-progress --verbose --allow-empty".split(" ")).run())
 
         r = shelltest("zfs list -H -o name -r -t all " + TEST_POOLS)
-        self.assertRegexpMatches(r, """
+        self.assertRegex(r, """
 test_source1
 test_source1/fs1
 test_source1/fs1@test-20101111000001
@@ -106,7 +106,7 @@ test_target1/test_source2/fs2/sub@test-20101111000002
             self.assertFalse(ZfsAutobackup("test test_target1 --no-progress --verbose --allow-empty".split(" ")).run())
 
         r = shelltest("zfs list -H -o name -r -t all test_source1")
-        self.assertRegexpMatches(r, """
+        self.assertRegex(r, """
 test_source1
 test_source1/fs1
 test_source1/fs1@test-20101111000001
@@ -122,7 +122,7 @@ test_source1/fs1/sub#test-20101111000001__[0-9]*
                 "test test_target1 --no-progress --verbose --allow-empty --no-bookmarks".split(" ")).run())
 
         r = shelltest("zfs list -H -o name -r -t all test_source1")
-        self.assertRegexpMatches(r, """
+        self.assertRegex(r, """
 test_source1
 test_source1/fs1
 test_source1/fs1@test-20101111000001
@@ -139,7 +139,7 @@ test_source1/fs1/sub#test-20101111000001__[0-9]*
             self.assertFalse(ZfsAutobackup("test test_target1 --no-progress --verbose --allow-empty".split(" ")).run())
 
         r = shelltest("zfs list -H -o name -r -t all test_source1")
-        self.assertRegexpMatches(r, """
+        self.assertRegex(r, """
 test_source1
 test_source1/fs1
 test_source1/fs1@test-20101111000001
@@ -216,7 +216,7 @@ test_target1/test_source2/fs2/sub@test-20101111000003
         # for target a the bookmarks should be at 20101111000002, for target b the bookmarks should be at 20101111000003
         r = shelltest("zfs list -H -r -t all -o name " + TEST_POOLS)
 
-        self.assertRegexpMatches(r, """
+        self.assertRegex(r, """
 test_source1
 test_source1/fs1
 test_source1/fs1@test-20101111000001__tagA
@@ -559,7 +559,7 @@ test_target1/test_source2/fs2/sub@test-20101111000000
 
         # now we have only bookmark 0 and snapshot 2 at source
         r = shelltest("zfs list -H -o name -r -t snapshot,filesystem,bookmark " + TEST_POOLS)
-        self.assertRegexpMatches(r, """
+        self.assertRegex(r, """
 test_source1
 test_source1/fs1
 test_source1/fs1@test-20101111000002
@@ -593,7 +593,7 @@ test_target1/test_source2/fs2/sub@test-20101111000000
                     " ")).run())
 
         r = shelltest("zfs list -H -o name -r -t snapshot,filesystem,bookmark " + TEST_POOLS)
-        self.assertRegexpMatches(r, """
+        self.assertRegex(r, """
 test_source1
 test_source1/fs1
 test_source1/fs1#test-20101111000003__[0-9]*
@@ -664,7 +664,7 @@ test_target1/test_source2/fs2/sub@test-20101111000003
 
         # note: also important that it leaves only the last bookmark on the source.
         r = shelltest("zfs list -H -o name -r -t snapshot,bookmark test_source1 test_target1")
-        self.assertRegexpMatches(r, """
+        self.assertRegex(r, """
 test_source1/fs1/sub@other1
 test_source1/fs1/sub@test2-20010201000000
 test_source1/fs1/sub@other2

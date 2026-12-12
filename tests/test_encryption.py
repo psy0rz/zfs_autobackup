@@ -19,7 +19,7 @@ import time
 # - Encryption transfer (--encrypt)
 # - Re-encryption transfer (--decrypt --encrypt)
 
-class TestZfsEncryption(unittest2.TestCase):
+class TestZfsEncryption(unittest.TestCase):
 
     def setUp(self):
         prepare_zpools()

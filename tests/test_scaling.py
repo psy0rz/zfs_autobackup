@@ -12,7 +12,7 @@ def run_count(*args, **kwargs):
     return (run_orig(*args, **kwargs))
 
 
-class TestZfsScaling(unittest2.TestCase):
+class TestZfsScaling(unittest.TestCase):
 
     def setUp(self):
         prepare_zpools()

@@ -12,7 +12,7 @@ from zfs_autobackup.BlockHasher import BlockHasher
 # 959e6b58078f0cfd2fb3d37e978fda51820473ff  whole_whole2
 # 309ffffba2e1977d12f3b7469971f30d28b94bd8  whole_whole2_partial
 
-class TestBlockHasher(unittest2.TestCase):
+class TestBlockHasher(unittest.TestCase):
 
     def setUp(self):
         pass

@@ -1,7 +1,7 @@
 from basetest import *
 
 
-class TestExternalFailures(unittest2.TestCase):
+class TestExternalFailures(unittest.TestCase):
 
     def setUp(self):
         prepare_zpools()

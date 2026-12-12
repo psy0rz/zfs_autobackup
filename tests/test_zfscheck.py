@@ -4,7 +4,7 @@ from basetest import *
 from zfs_autobackup.BlockHasher import BlockHasher
 
 
-class TestZfsCheck(unittest2.TestCase):
+class TestZfsCheck(unittest.TestCase):
 
     def setUp(self):
         pass

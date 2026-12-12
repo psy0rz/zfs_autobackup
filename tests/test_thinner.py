@@ -18,26 +18,26 @@ class Thing:
         return("{}".format(time.strftime("%Y-%m-%d %H:%M:%S",struct)))
 
 
-class TestThinner(unittest2.TestCase):
+class TestThinner(unittest.TestCase):
 
     # def setUp(self):
 
         # return super().setUp()
 
     def test_exceptions(self):
-        with self.assertRaisesRegexp(Exception, "^Invalid period"):
+        with self.assertRaisesRegex(Exception, "^Invalid period"):
             ThinnerRule("12X12m")
 
-        with self.assertRaisesRegexp(Exception, "^Invalid ttl"):
+        with self.assertRaisesRegex(Exception, "^Invalid ttl"):
             ThinnerRule("12d12X")
 
-        with self.assertRaisesRegexp(Exception, "^Period cant be"):
+        with self.assertRaisesRegex(Exception, "^Period cant be"):
             ThinnerRule("12d1d")
 
-        with self.assertRaisesRegexp(Exception, "^Invalid schedule"):
+        with self.assertRaisesRegex(Exception, "^Invalid schedule"):
             ThinnerRule("XXX")
 
-        with self.assertRaisesRegexp(Exception, "^Number of"):
+        with self.assertRaisesRegex(Exception, "^Number of"):
             Thinner("-1")
 
 

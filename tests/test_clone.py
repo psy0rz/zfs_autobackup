@@ -1,7 +1,7 @@
 from basetest import *
 
 
-class TestZfsAutobackupClone(unittest2.TestCase):
+class TestZfsAutobackupClone(unittest.TestCase):
     """ZFS clone replication: source datasets that are themselves clones get
     replicated to the target as clones of the corresponding target-side origin
     snapshot, via 'zfs send -i <origin_snap> <clone>@<snap>'."""

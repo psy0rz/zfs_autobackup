@@ -3,7 +3,7 @@ from zfs_autobackup.ExecuteNode import *
 
 print("THIS TEST REQUIRES SSH TO LOCALHOST")
 
-class TestExecuteNode(unittest2.TestCase):
+class TestExecuteNode(unittest.TestCase):
 
     # def setUp(self):
 

@@ -3,7 +3,7 @@ from basetest import *
 import time
 
 
-class TestSendRecvPipes(unittest2.TestCase):
+class TestSendRecvPipes(unittest.TestCase):
     """test input/output pipes for zfs send and recv"""
 
     def setUp(self):
