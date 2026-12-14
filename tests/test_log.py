@@ -2,7 +2,7 @@ from zfs_autobackup.LogConsole import LogConsole
 from basetest import *
 
 
-class TestLog(unittest2.TestCase):
+class TestLog(unittest.TestCase):
 
     def test_colored(self):
         """test with color output"""

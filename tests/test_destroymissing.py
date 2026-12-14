@@ -1,7 +1,7 @@
 from basetest import *
 
 
-class TestZfsNode(unittest2.TestCase):
+class TestZfsNode(unittest.TestCase):
 
     def setUp(self):
         prepare_zpools()

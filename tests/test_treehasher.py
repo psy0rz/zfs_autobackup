@@ -11,7 +11,7 @@ from zfs_autobackup.BlockHasher import BlockHasher
 # 309ffffba2e1977d12f3b7469971f30d28b94bd8  whole_whole2_partial
 
 
-class TestTreeHasher(unittest2.TestCase):
+class TestTreeHasher(unittest.TestCase):
 
     def test_treehasher(self):
         shelltest("rm -rf /tmp/treehashertest; mkdir /tmp/treehashertest")

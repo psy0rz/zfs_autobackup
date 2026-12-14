@@ -1,7 +1,7 @@
 from basetest import *
 
 
-class TestZfsAutobackup32(unittest2.TestCase):
+class TestZfsAutobackup32(unittest.TestCase):
     """various new 3.2 features"""
 
     def setUp(self):

@@ -2,7 +2,7 @@ from basetest import *
 from zfs_autobackup.CmdPipe import CmdPipe,CmdItem
 
 
-class TestCmdPipe(unittest2.TestCase):
+class TestCmdPipe(unittest.TestCase):
 
     def test_single(self):
         """single process stdout and stderr"""

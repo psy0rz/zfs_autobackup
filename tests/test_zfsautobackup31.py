@@ -2,7 +2,7 @@ from basetest import *
 import time
 
 
-class TestZfsAutobackup31(unittest2.TestCase):
+class TestZfsAutobackup31(unittest.TestCase):
     """various new 3.1 features"""
 
     def setUp(self):

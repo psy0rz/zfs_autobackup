@@ -16,7 +16,7 @@ from basetest import *
 # - test all directions (local, remote/local, local/remote, remote/remote)
 #
 
-class TestZfsVerify(unittest2.TestCase):
+class TestZfsVerify(unittest.TestCase):
 
 
     def setUp(self):
