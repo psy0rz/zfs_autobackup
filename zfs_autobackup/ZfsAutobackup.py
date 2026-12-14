@@ -145,6 +145,9 @@ class ZfsAutobackup(ZfsAuto):
 
         group = parser.add_argument_group("Thinner options")
         group.add_argument('--no-thinning', action='store_true', help="Do not destroy any snapshots.")
+        group.add_argument('--no-thinning-missing', action='store_true',
+                           help="Do not thin the snapshots of target datasets that are missing on the source, "
+                                "keeping their whole history. They are only reported. Implied by --no-thinning.")
         group.add_argument('--keep-source', metavar='SCHEDULE', type=str, default="10,1d1w,1w1m,1m1y",
                            help='Thinning schedule for old source snapshots. Default: %(default)s')
         group.add_argument('--keep-target', metavar='SCHEDULE', type=str, default="10,1d1w,1w1m,1m1y",
@@ -395,6 +398,7 @@ class ZfsAutobackup(ZfsAuto):
                     no_send=self.args.no_send,
                     no_bookmarks=self.args.no_bookmarks,
                     no_thinning=self.args.no_thinning,
+                    no_thinning_missing=self.args.no_thinning_missing,
                     filter_properties=self.filter_properties_list(),
                     set_properties=self.set_properties_list(),
                     ignore_transfer_errors=self.args.ignore_transfer_errors,

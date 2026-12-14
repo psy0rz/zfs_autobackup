@@ -42,6 +42,20 @@ def thin_missing_targets(logger, target_dataset, used_target_datasets):
             dataset.error("Error during thinning of missing datasets ({})".format(str(e)))
 
 
+def report_missing_targets(target_dataset, used_target_datasets):
+    """report target datasets that are missing on the source, without thinning them.
+    Parents of used target datasets are not reported, as they only hold the hierarchy.
+
+    :type target_dataset: ZfsContainer
+    :type used_target_datasets: list[ZfsContainer]
+    """
+
+    for dataset in _missing_datasets(target_dataset, used_target_datasets):
+        prefix = dataset.name + "/"
+        if not any(used.name.startswith(prefix) for used in used_target_datasets):
+            dataset.verbose("Missing on source, not thinning")
+
+
 def _destroy_missing_dataset(dataset, destroy_missing, utc):
     """destroy a single missing dataset if it meets all the requirements, otherwise tell the user why not.
 
@@ -180,7 +194,7 @@ def _required_origin_snapshots(source_datasets):
 
 def sync_datasets(logger, source_node, source_datasets, target_node, bookmark_tag,
                   send_pipes, recv_pipes, target_path, strip_path,
-                  no_clone, no_send, no_bookmarks, no_thinning,
+                  no_clone, no_send, no_bookmarks, no_thinning, no_thinning_missing,
                   filter_properties, set_properties,
                   ignore_transfer_errors, holds, rollback, other_snapshots,
                   destroy_incompatible, decrypt, encrypt, zfs_compressed, force,
@@ -201,6 +215,7 @@ def sync_datasets(logger, source_node, source_datasets, target_node, bookmark_ta
     :type no_send: bool
     :type no_bookmarks: bool
     :type no_thinning: bool
+    :type no_thinning_missing: bool
     :type filter_properties: list[str]
     :type set_properties: list[str]
     :type ignore_transfer_errors: bool
@@ -287,7 +302,9 @@ def sync_datasets(logger, source_node, source_datasets, target_node, bookmark_ta
                 logger.verbose("Debug mode, aborting on first error")
                 raise
 
-    if not no_thinning:
+    if no_thinning_missing:
+        report_missing_targets(target_dataset=target_dataset_base, used_target_datasets=target_datasets)
+    elif not no_thinning:
         thin_missing_targets(logger, target_dataset=target_dataset_base, used_target_datasets=target_datasets)
 
     if destroy_missing is not None:
