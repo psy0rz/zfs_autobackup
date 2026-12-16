@@ -42,7 +42,7 @@ class BlockHasher():
 
         # need to skip chunks?
         if self._skip_count > 0:
-            chunks_left = ((fsize - fh.tell()) // self.chunk_size) + 1
+            chunks_left = (fsize - fh.tell() + self.chunk_size - 1) // self.chunk_size
             # not enough chunks left in this file?
             if self._skip_count >= chunks_left:
                 # skip rest of this file
