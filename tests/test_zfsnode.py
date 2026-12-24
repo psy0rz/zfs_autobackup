@@ -147,6 +147,37 @@ test_target1
                 self.assertIn("STDOUT > post1", buf.getvalue())
                 self.assertIn("STDOUT > post2", buf.getvalue())
 
+    def test_thin_list_timezones(self):
+        """the age of a snapshot should not depend on the timezone of the system"""
+
+        def restore_tz(tz=os.environ.get("TZ")):
+            if tz is None:
+                os.environ.pop("TZ", None)
+            else:
+                os.environ["TZ"] = tz
+            time.tzset()
+
+        self.addCleanup(restore_tz)
+
+        for tz in ["UTC0", "EST5", "JST-9"]:
+            os.environ["TZ"] = tz
+            time.tzset()
+            for utc in [False, True]:
+                with self.subTest("tz={} utc={}".format(tz, utc)):
+                    node = ZfsNode(utc=utc, snapshot_time_format="test-%Y%m%d%H%M%S", hold_name="zfs_autobackup:test",
+                                   logger=LogStub(), ssh_config=None, ssh_to=None, readonly=False,
+                                   description="[Source]", debug_output=False, thinner=Thinner("1min3h"),
+                                   exclude_snapshot_patterns=None, tag_seperator='~')
+
+                    snapshots = []
+                    for hours in [4, 1, 0]:
+                        dt = datetime_now(utc) - datetime.timedelta(hours=hours)
+                        snapshots.append(node.get_snapshot("test_source1/fs1@" + dt.strftime("test-%Y%m%d%H%M%S")))
+
+                    (keeps, removes) = node.thin_list(snapshots, [])
+                    self.assertEqual(removes, snapshots[:1])
+                    self.assertEqual(keeps, snapshots[1:])
+
     def test_timestamps(self):
         # Assert that timestamps keep relative order both for utc and for localtime
         logger = LogStub()

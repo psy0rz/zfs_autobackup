@@ -2,7 +2,7 @@
 import os
 import platform
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 
 
 def tmp_name(suffix=""):
@@ -63,6 +63,7 @@ datetime_now_mock = None
 
 def datetime_now(utc):
     if datetime_now_mock is None:
-        return (datetime.utcnow() if utc else datetime.now())
+        # NOTE: dont use utcnow(), it has no timezone so timestamp() would treat it as local time
+        return (datetime.now(timezone.utc) if utc else datetime.now())
     else:
         return datetime_now_mock
