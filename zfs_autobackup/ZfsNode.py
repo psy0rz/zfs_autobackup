@@ -77,12 +77,13 @@ class ZfsNode(ExecuteNode):
         :type keep_snapshots: list[ZfsSnapshot]
         :rtype: ( list[ZfsSnapshot], list[ZfsSnapshot] )
         """
-        # NOTE: if thinning is disabled with --no-thinning, self.__thinner will be none.
+        # NOTE: if thinning is disabled with --no-thinning, self._thinner will be none.
         if self._thinner is not None:
 
             return self._thinner.thin(snapshots, keep_snapshots, datetime_now(self.utc).timestamp())
         else:
-            return (keep_snapshots, [])
+            # keep everything: _plan_sync only transfers snapshots that are in this list
+            return (snapshots, [])
 
     @property
     def supported_send_options(self):

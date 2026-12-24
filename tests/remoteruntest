@@ -2,9 +2,12 @@
 
 set -e
 
-HOST=root@ws2
-DST=/home/psy/zfs_autobackup
+HOST=root@debian13-zfs
+DST=/root/zfs-autobackup
+# virtualenv on the remote host (created by PyCharm), has python and the needed modules
+REMOTE_VENV=/root/.virtualenvs/zfs_autobackup
 
 rsync --delete -avx . "$HOST:$DST"
 
-ssh $HOST "cd $DST && ./tests/run_test $@"
+# NOTE: \$PATH is escaped, because it should be the PATH of the remote host
+ssh $HOST "export PATH=$REMOTE_VENV/bin:\$PATH; cd $DST && ./tests/run_test $*"

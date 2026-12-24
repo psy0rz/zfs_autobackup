@@ -57,6 +57,61 @@ test_target1/test_source2/fs2/sub@test-20101111000001
 test_target1/test_source2/fs2/sub@test-20101111000002
 """)
 
+    def test_no_thinning_queuedsend(self):
+        """Test if --no-thinning transfers all queued snapshots, instead of only the last one"""
+
+        # the keep-options should be ignored because of --no-thinning
+        no_thinning_args = "test test_target1 --no-progress --verbose --allow-empty --keep-source=0 --keep-target=0 --no-thinning"
+
+        with self.subTest("initial transfer"):
+            with mocktime("20101111000000"):
+                self.assertFalse(ZfsAutobackup((no_thinning_args + " --no-send").split(" ")).run())
+
+            with mocktime("20101111000001"):
+                self.assertFalse(ZfsAutobackup((no_thinning_args + " --no-send").split(" ")).run())
+
+            with mocktime("20101111000002"):
+                self.assertFalse(ZfsAutobackup(no_thinning_args.split(" ")).run())
+
+            r = shelltest("zfs list -H -o name -r -t snapshot test_target1")
+            self.assertMultiLineEqual(r, """
+test_target1/test_source1/fs1@test-20101111000000
+test_target1/test_source1/fs1@test-20101111000001
+test_target1/test_source1/fs1@test-20101111000002
+test_target1/test_source1/fs1/sub@test-20101111000000
+test_target1/test_source1/fs1/sub@test-20101111000001
+test_target1/test_source1/fs1/sub@test-20101111000002
+test_target1/test_source2/fs2/sub@test-20101111000000
+test_target1/test_source2/fs2/sub@test-20101111000001
+test_target1/test_source2/fs2/sub@test-20101111000002
+""")
+
+        with self.subTest("incremental transfer"):
+            with mocktime("20101111000003"):
+                self.assertFalse(ZfsAutobackup((no_thinning_args + " --no-send").split(" ")).run())
+
+            with mocktime("20101111000004"):
+                self.assertFalse(ZfsAutobackup(no_thinning_args.split(" ")).run())
+
+            r = shelltest("zfs list -H -o name -r -t snapshot test_target1")
+            self.assertMultiLineEqual(r, """
+test_target1/test_source1/fs1@test-20101111000000
+test_target1/test_source1/fs1@test-20101111000001
+test_target1/test_source1/fs1@test-20101111000002
+test_target1/test_source1/fs1@test-20101111000003
+test_target1/test_source1/fs1@test-20101111000004
+test_target1/test_source1/fs1/sub@test-20101111000000
+test_target1/test_source1/fs1/sub@test-20101111000001
+test_target1/test_source1/fs1/sub@test-20101111000002
+test_target1/test_source1/fs1/sub@test-20101111000003
+test_target1/test_source1/fs1/sub@test-20101111000004
+test_target1/test_source2/fs2/sub@test-20101111000000
+test_target1/test_source2/fs2/sub@test-20101111000001
+test_target1/test_source2/fs2/sub@test-20101111000002
+test_target1/test_source2/fs2/sub@test-20101111000003
+test_target1/test_source2/fs2/sub@test-20101111000004
+""")
+
     def test_excludepaths(self):
         """Test issue #103"""
 
