@@ -245,7 +245,8 @@ class ZfsDataset:
         allowed_set_properties = []
         illegal_properties = self.ILLEGAL_PROPERTIES[self.properties['type']]
         for set_property in set_properties:
-            (property_, value) = set_property.split("=")
+            # only split on the first =, the value can contain it as well (e.g. sharenfs=rw=@10.0.0.0/24)
+            (property_, value) = set_property.split("=", 1)
             if property_ not in illegal_properties:
                 allowed_set_properties.append(set_property)
 

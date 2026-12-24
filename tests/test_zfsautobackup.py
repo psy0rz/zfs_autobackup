@@ -622,6 +622,26 @@ test_target1/test_source2/fs2/sub                      refreservation  none     
 test_target1/test_source2/fs2/sub@test-20101111000000  refreservation  -          -
 """)
 
+    def test_setproperties_equals_sign(self):
+        """the value of a --set-properties property can contain a = as well (e.g. sharenfs=rw=@10.0.0.0/24)"""
+
+        # on zfs utils 0.6.x -o isnt supported
+        r = shelltest("zfs recv -o bla=1 test >/dev/null </dev/zero; echo $?")
+        if r == "\n2\n":
+            self.skipTest("This zfs-userspace version doesnt support -o")
+
+        with mocktime("20101111000000"):
+            self.assertFalse(
+                ZfsAutobackup("test test_target1 --no-progress --verbose --clear-mountpoint "
+                              "--set-properties test:opts=rw=@10.0.0.0/24,test:other=1".split(" ")).run())
+
+            r = shelltest("zfs get -H -o property,value,source test:opts,test:other,canmount test_target1/test_source1/fs1")
+            self.assertMultiLineEqual(r, """
+test:opts\trw=@10.0.0.0/24\tlocal
+test:other\t1\tlocal
+canmount\tnoauto\tlocal
+""")
+
     def test_clearmount(self):
 
         # on zfs utils 0.6.x -o isnt supported
