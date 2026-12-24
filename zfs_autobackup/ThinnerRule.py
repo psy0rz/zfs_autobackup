@@ -37,10 +37,13 @@ class ThinnerRule:
         """
 
         rule_str = rule_str.lower()
-        matches = re.findall("([0-9]*)([a-z]*)([0-9]*)([a-z]*)", rule_str)[0]
+        # match the whole string, otherwise text after the first rule is silently ignored (e.g. "1d1w 1w1m")
+        match = re.fullmatch("([0-9]+)([a-z]+)([0-9]+)([a-z]+)", rule_str)
 
-        if '' in matches:
+        if match is None:
             raise (Exception("Invalid schedule string: '{}'".format(rule_str)))
+
+        matches = match.groups()
 
         period_amount = int(matches[0])
         period_unit = matches[1]

@@ -19,6 +19,12 @@ class TestThinnerScheduleParsing(unittest.TestCase):
         with self.assertRaises(Exception):
             Thinner("XXX")
 
+    def test_text_after_a_rule_is_rejected(self):
+        for schedule in ("1d1w 1w1m", "10,1d1w 1w1m,1m1y", "1d1w1w1m", "1d1w;1w1m", "1d1w1"):
+            with self.subTest(schedule=schedule):
+                with self.assertRaisesRegex(Exception, "Invalid schedule string"):
+                    Thinner(schedule)
+
 
 if __name__ == "__main__":
     unittest.main()
