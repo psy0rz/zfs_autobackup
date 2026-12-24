@@ -271,8 +271,11 @@ class ZfsContainer(ZfsDataset):
 
 
     def rollback(self):
-        """rollback to latest existing snapshot on this dataset"""
+        """rollback to latest existing snapshot on this dataset. does nothing if there is none, or if the
+        dataset doesnt exist (yet)"""
 
+        if not self.exists:
+            return
 
         for snapshot in reversed(self.snapshots):
             if snapshot.exists:
