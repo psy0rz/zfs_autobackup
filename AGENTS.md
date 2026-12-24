@@ -29,6 +29,24 @@ python -m unittest tests.test_thinner_parsing tests.test_blockhasher_skip    # t
 
 There is no linter or formatter configuration.
 
+### Run the tests on the remote test machine
+
+Use `tests/remoteruntest` if the local machine has no ZFS (for example macOS). Run it from the repository root:
+
+```sh
+./tests/remoteruntest -k test_rollback    # all tests with "test_rollback" in the name
+./tests/remoteruntest                     # all tests
+```
+
+- The script copies the working tree to `/root/zfs-autobackup` on `root@debian13-zfs` with `rsync --delete`. Then it runs
+  `tests/run_test` there. You do not have to commit first.
+- `rsync --delete` removes files that exist only on the remote side. Do not keep work there.
+- The host name and the virtualenv path are at the top of the script. You need SSH access as root to that host.
+- The run stops at the first test that fails. The exit code is not 0 if a test fails.
+- The output is long. Write it to a file and read the end:
+  `./tests/remoteruntest -k test_rollback > /tmp/remoteruntest.log 2>&1; echo $?; tail -90 /tmp/remoteruntest.log`
+- Do not start two runs at the same time. They use the same pools.
+
 ### Before you run the tests
 
 - The tests use **real ZFS** on the ramdisks `/dev/ram0` to `/dev/ram2`. They need Linux, root, the `brd` kernel module
