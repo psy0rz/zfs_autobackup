@@ -89,61 +89,70 @@ def _pre_clean(source_dataset, target_dataset, source_common_snapshot, source_ob
             target_snapshot.destroy()
 
 
-def _handle_incompatible_target(target_dataset, incompatible_target_snapshots, destroy_incompatible, force,
-                                source_common_snapshot, is_clone_origin, is_resume):
-    """destroy incompatible snapshots on target before sync, or inform user what to do
+def _handle_incompatible_target(target_dataset, incompatible_target_snapshots, destroy_changes,
+                                destroy_incompatible_snapshots, destroy_incompatible_datasets, has_common_snapshot,
+                                is_resume):
+    """destroy changes and incompatible snapshots on target before sync, or inform user what to do. (only call this if
+    there is something to transfer)
 
     :type target_dataset: ZfsContainer
     :type incompatible_target_snapshots: list[ZfsSnapshot]
-    :type destroy_incompatible: bool
-    :type force: bool
-    :type source_common_snapshot: ZfsPointInTime|None
-    :type is_clone_origin: bool
+    :type destroy_changes: bool
+    :type destroy_incompatible_snapshots: bool
+    :type destroy_incompatible_datasets: bool
+    :type has_common_snapshot: bool
     :type is_resume: bool
     """
-
-    # a clone origin is not a real common snapshot of this dataset: it lives on a different
-    # target dataset, so it doesnt make existing content of this target dataset compatible.
-    if is_clone_origin:
-        source_common_snapshot = None
 
     if not target_dataset.exists:
         # no target yet, so everything ok
         return
 
-    if not incompatible_target_snapshots and source_common_snapshot is not None:
-        # nice existing target with compatible common snapshot.
+    if not incompatible_target_snapshots and has_common_snapshot:
+        # nice existing target with compatible common snapshot. only changes after the latest snapshot can be in the way.
+        if int(target_dataset.properties['written']) != 0:
+            if not destroy_changes:
+                raise Exception("Target was changed after its latest snapshot. "
+                                "Use --destroy-changes to discard these changes.")
+
+            target_dataset.warning("Discarding changes after latest snapshot")
+            target_dataset.rollback()
         return
 
     if not incompatible_target_snapshots and is_resume and len(target_dataset.snapshots) == 0:
         # its a dataset from an incremental send we probably can resume, so its fine
         return
 
-    # from this point on things get progressively worse..
+    # from this point on something on the target has to be destroyed: always show what, and dont destroy anything without
+    # the option for that specific level.
 
-    if source_common_snapshot:
-        # we just need to delete some incompatibles:
-        for snapshot in incompatible_target_snapshots:
-            snapshot.warning("Incompatible snapshot")
+    for snapshot in incompatible_target_snapshots:
+        snapshot.warning("Incompatible snapshot")
 
-        if not destroy_incompatible:
-            raise Exception("Use --destroy-incompatible to get rid of these.")
+    if has_common_snapshot:
+        # we just need to go back to the common snapshot
+        if not destroy_incompatible_snapshots:
+            raise Exception("Target has incompatible snapshots after the common snapshot. "
+                            "Use --destroy-incompatible-snapshots to destroy them.")
     else:
         # no common snapshot, so the whole dataset is incompatible
-        if incompatible_target_snapshots:
-            if not force or not destroy_incompatible:
-                target_dataset.error("Incompatible dataset!")
-                raise Exception("Use --destroy-incompatible -F to overwrite the target dataset and start over.")
-        elif not force:
+        if not destroy_incompatible_datasets:
             target_dataset.error("Incompatible dataset!")
-            raise Exception("Use -F to overwrite the target dataset and start over.")
+            if incompatible_target_snapshots:
+                raise Exception("No common snapshot. Use --destroy-incompatible-datasets to destroy this target "
+                                "dataset and its {} snapshot(s), and start over.".format(
+                                    len(incompatible_target_snapshots)))
+            else:
+                raise Exception("Target dataset exists, but has no snapshots. "
+                                "Use --destroy-incompatible-datasets to overwrite it.")
 
         target_dataset.warning("Overwriting incompatible dataset.")
 
-    # remove incompatibles and rollback
     for snapshot in incompatible_target_snapshots:
         snapshot.destroy(fail_exception=True)
 
+    # the changes inside the destroyed snapshots are still in the dataset itself. (does nothing if there are no
+    # snapshots left)
     target_dataset.rollback()
 
 
@@ -243,6 +252,8 @@ def _plan_sync(source_dataset, target_dataset, also_other_snapshots, guid_check,
         if (also_other_snapshots or source_snapshot.is_ours or is_required) \
                 and not source_snapshot.is_snapshot_excluded:
             # create virtual target snapshot
+            # NOTE: if the target has an incompatible snapshot with the same name (but another guid), we get that existing
+            # one instead. Thats ok: it has to be destroyed before we can transfer anything, so from then on its virtual.
             target_snapshot = target_dataset.zfs_node.get_snapshot(
                 target_dataset.name + source_snapshot.typed_suffix, force_exists=False)
             possible_target_snapshots.append(target_snapshot)
@@ -253,12 +264,18 @@ def _plan_sync(source_dataset, target_dataset, also_other_snapshots, guid_check,
     if possible_target_snapshots:
         (target_keeps, target_obsoletes) = target_dataset.zfs_node.thin_list(
             possible_target_snapshots, keep_snapshots=[possible_target_snapshots[-1]])
+        # never let _pre_clean destroy incompatible snapshots: only _handle_incompatible_target may do that, since that
+        # checks if the user allows it.
+        target_obsoletes = [snapshot for snapshot in target_obsoletes
+                            if snapshot not in incompatible_target_snapshots]
     else:
         target_keeps = []
         target_obsoletes = []
 
     ### 4: look at what the thinner wants to keep and create a list of snapshots we still need to transfer
-    target_transfers = [target_keep for target_keep in target_keeps if not target_keep.exists]
+    # (incompatible ones still exist now, but will be destroyed before the transfer starts)
+    target_transfers = [target_keep for target_keep in target_keeps
+                        if not target_keep.exists or target_keep in incompatible_target_snapshots]
 
     ### 5: no common snapshot, but the source is a clone? then the origin acts as the common snapshot:
     # the first send becomes an incremental from the origin, so zfs recv reconstructs the clone
@@ -337,10 +354,10 @@ def _post_transfer_source_cleanup(source_snapshot, prev_base, source_obsoletes, 
 
 
 def sync_snapshots(source_dataset, target_dataset, features, show_progress, filter_properties, set_properties,
-                   ignore_recv_exit_code, holds, rollback, decrypt, encrypt, also_other_snapshots,
-                   no_send, destroy_incompatible, send_pipes, recv_pipes, zfs_compressed, force, guid_check,
-                   use_bookmarks, bookmark_tag, property_format, no_clone=True,
-                   target_path=None, strip_path=0, required_snapshots=None):
+                   ignore_recv_exit_code, holds, decrypt, encrypt, also_other_snapshots,
+                   no_send, destroy_changes, destroy_incompatible_snapshots, destroy_incompatible_datasets,
+                   send_pipes, recv_pipes, zfs_compressed, guid_check, use_bookmarks, bookmark_tag, property_format,
+                   no_clone=True, target_path=None, strip_path=0, required_snapshots=None):
     """sync source_dataset's snapshots to target_dataset, while also thinning out old snapshots along the way.
 
     :type source_dataset: ZfsContainer
@@ -351,16 +368,16 @@ def sync_snapshots(source_dataset, target_dataset, features, show_progress, filt
     :type set_properties: list[str]
     :type ignore_recv_exit_code: bool
     :type holds: bool
-    :type rollback: bool
     :type decrypt: bool
     :type encrypt: bool
     :type also_other_snapshots: bool
     :type no_send: bool
-    :type destroy_incompatible: bool
+    :type destroy_changes: bool
+    :type destroy_incompatible_snapshots: bool
+    :type destroy_incompatible_datasets: bool
     :type send_pipes: list[str]
     :type recv_pipes: list[str]
     :type zfs_compressed: bool
-    :type force: bool
     :type guid_check: bool
     :type use_bookmarks: bool
     :type bookmark_tag: str
@@ -400,24 +417,28 @@ def sync_snapshots(source_dataset, target_dataset, features, show_progress, filt
         source_dataset, target_dataset=target_dataset, source_common_snapshot=source_common_snapshot,
         source_obsoletes=source_obsoletes, target_obsoletes=target_obsoletes, target_transfers=target_transfers)
 
-    # check if we can resume
-    if len(target_transfers) > 0:
-        source_dataset.zfs_node.logger.progress("Verifying resume token...")
-
-        resume_token = _validate_resume_token(source_dataset, target_dataset, target_transfers[0])
-    else:
-        resume_token = None
-
-    source_dataset.zfs_node.logger.progress("Preparing...")
-
-    # handle incompatible stuff on target
-    _handle_incompatible_target(target_dataset, incompatible_target_snapshots, destroy_incompatible, force,
-                                source_common_snapshot, is_clone_origin, resume_token is not None)
-
-    # now actually transfer the snapshots, if we want
+    # nothing to transfer, so we're done for now
     if no_send or len(target_transfers) == 0:
         return
 
+    # check if we can resume
+    source_dataset.zfs_node.logger.progress("Verifying resume token...")
+    resume_token = _validate_resume_token(source_dataset, target_dataset, target_transfers[0])
+
+    source_dataset.zfs_node.logger.progress("Preparing...")
+
+    # a clone origin is not a real common snapshot of this dataset: it lives on a different
+    # target dataset, so it doesnt make existing content of this target dataset compatible.
+    has_common_snapshot = source_common_snapshot is not None and not is_clone_origin
+
+    # handle incompatible stuff on target
+    _handle_incompatible_target(target_dataset, incompatible_target_snapshots,
+                                destroy_changes=destroy_changes,
+                                destroy_incompatible_snapshots=destroy_incompatible_snapshots,
+                                destroy_incompatible_datasets=destroy_incompatible_datasets,
+                                has_common_snapshot=has_common_snapshot, is_resume=resume_token is not None)
+
+    # now actually transfer the snapshots
     (active_filter_properties, active_set_properties) = _active_properties(source_dataset, filter_properties,
                                                                            set_properties, property_format)
 
@@ -439,19 +460,13 @@ def sync_snapshots(source_dataset, target_dataset, features, show_progress, filt
     else:
         prev_target_snapshot = target_dataset.find_snapshot(source_common_snapshot)
 
-    do_rollback = rollback
     for target_snapshot in target_transfers:
 
         source_snapshot = source_dataset.find_snapshot(target_snapshot)
         assert source_snapshot is not None
 
-        # do the rollback, one time at first transfer
-        if do_rollback:
-            source_dataset.zfs_node.logger.progress("Rolling back {}...".format(target_dataset))
-
-            target_dataset.rollback()
-            do_rollback = False
-
+        # only use recv -F to overwrite a dataset that has nothing to rollback to. In other cases a rollback is
+        # enough, and recv -F would also destroy all the target snapshots after the common snapshot.
         source_snapshot.transfer_snapshot(target_snapshot, features=features,
                                           prev_snapshot=incremental_base, show_progress=show_progress,
                                           filter_properties=active_filter_properties,
@@ -459,10 +474,14 @@ def sync_snapshots(source_dataset, target_dataset, features, show_progress, filt
                                           ignore_recv_exit_code=ignore_recv_exit_code,
                                           resume_token=resume_token, write_embedded=write_embedded, raw=raw,
                                           send_properties=send_properties, send_pipes=send_pipes,
-                                          recv_pipes=recv_pipes, zfs_compressed=zfs_compressed, force=force)
+                                          recv_pipes=recv_pipes, zfs_compressed=zfs_compressed,
+                                          force=destroy_incompatible_datasets and not has_common_snapshot)
 
         # the resume token is only valid for the first transfer
         resume_token = None
+
+        # the snapshot we just transferred
+        has_common_snapshot = True
 
         # hold/release common snapshot on the target.
         if holds:

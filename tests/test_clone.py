@@ -278,7 +278,7 @@ test_target1
             with redirect_stdout(buf_out), redirect_stderr(buf_err):
                 with mocktime("20101111000000"):
                     result = ZfsAutobackup(
-                        "test test_target1 --no-progress --verbose --test -F".split(" ")).run()
+                        "test test_target1 --no-progress --verbose --test --destroy-incompatible-datasets".split(" ")).run()
             combined = buf_out.getvalue() + buf_err.getvalue()
 
         print(combined)
@@ -292,7 +292,7 @@ test_target1
             with redirect_stdout(buf_out), redirect_stderr(buf_err):
                 with mocktime("20101111000000"):
                     result = ZfsAutobackup(
-                        "test test_target1 --no-progress --verbose -F".split(" ")).run()
+                        "test test_target1 --no-progress --verbose --destroy-incompatible-datasets".split(" ")).run()
             combined = buf_out.getvalue() + buf_err.getvalue()
 
         print(combined)

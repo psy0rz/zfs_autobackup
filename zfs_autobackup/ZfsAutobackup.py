@@ -38,8 +38,11 @@ class ZfsAutobackup(ZfsAuto):
             self.verbose("NOTE: --keep-source=0: forcing --min-change=0 (no source reference to compare against).")
             args.min_change = 0
 
-        # if args.destroy_incompatible:
-        #     args.rollback = True
+        # each destroy level includes the less dangerous levels
+        if args.destroy_incompatible_datasets:
+            args.destroy_incompatible_snapshots = True
+        if args.destroy_incompatible_snapshots:
+            args.destroy_changes = True
 
         if args.resume:
             self.warning("The --resume option isn't needed anymore (it's autodetected now)")
@@ -108,13 +111,16 @@ class ZfsAutobackup(ZfsAuto):
                            help='List of propererties to override when receiving filesystems. (you can still restore '
                                 'them with zfs inherit -S)')
 
-        group.add_argument('--rollback', action='store_true',
-                           help='Rollback changes to the latest target snapshot before starting. (normally you can '
+        group.add_argument('--destroy-changes', action='store_true',
+                           help='Discard changes made on the target after its latest snapshot. (normally you can '
                                 'prevent changes by setting the readonly property on the target_path to on)')
-        group.add_argument('--force', '-F', action='store_true',
-                           help='Use zfs -F option to force overwrite/rollback. (Useful with --strip-path=1, but use with care)')
-        group.add_argument('--destroy-incompatible', action='store_true',
-                           help='Destroy incompatible snapshots on target. Use with care! (also does rollback of dataset)')
+        group.add_argument('--destroy-incompatible-snapshots', action='store_true',
+                           help='Destroy incompatible target snapshots that are newer than the common snapshot, also '
+                                'if they were not made by this tool. Use with care! (implies --destroy-changes)')
+        group.add_argument('--destroy-incompatible-datasets', action='store_true',
+                           help='DANGER: Overwrite existing target datasets that have no common snapshot, destroying '
+                                'ALL their snapshots and data. (implies --destroy-incompatible-snapshots. Useful to '
+                                'start over, or for the first run with --strip-path=1)')
         group.add_argument('--ignore-transfer-errors', action='store_true',
                            help='Ignore transfer errors (still checks if received filesystem exists. useful for '
                                 'acltype errors)')
@@ -403,13 +409,13 @@ class ZfsAutobackup(ZfsAuto):
                     set_properties=self.set_properties_list(),
                     ignore_transfer_errors=self.args.ignore_transfer_errors,
                     holds=not self.args.no_holds,
-                    rollback=self.args.rollback,
                     other_snapshots=self.args.other_snapshots,
-                    destroy_incompatible=self.args.destroy_incompatible,
+                    destroy_changes=self.args.destroy_changes,
+                    destroy_incompatible_snapshots=self.args.destroy_incompatible_snapshots,
+                    destroy_incompatible_datasets=self.args.destroy_incompatible_datasets,
                     decrypt=self.args.decrypt,
                     encrypt=self.args.encrypt,
                     zfs_compressed=self.args.zfs_compressed,
-                    force=self.args.force,
                     guid_check=not self.args.no_guid_check,
                     property_format=self.args.property_format,
                     debug=self.args.debug,

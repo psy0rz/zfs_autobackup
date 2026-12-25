@@ -34,8 +34,8 @@ There is no linter or formatter configuration.
 Use `tests/remoteruntest` if the local machine has no ZFS (for example macOS). Run it from the repository root:
 
 ```sh
-./tests/remoteruntest -k test_rollback    # all tests with "test_rollback" in the name
-./tests/remoteruntest                     # all tests
+./tests/remoteruntest -k test_destroy    # all tests with "test_destroy" in the name
+./tests/remoteruntest                    # all tests
 ```
 
 - The script copies the working tree to `/root/zfs-autobackup` on `root@debian13-zfs` with `rsync --delete`. Then it runs
@@ -44,7 +44,7 @@ Use `tests/remoteruntest` if the local machine has no ZFS (for example macOS). R
 - The host name and the virtualenv path are at the top of the script. You need SSH access as root to that host.
 - The run stops at the first test that fails. The exit code is not 0 if a test fails.
 - The output is long. Write it to a file and read the end:
-  `./tests/remoteruntest -k test_rollback > /tmp/remoteruntest.log 2>&1; echo $?; tail -90 /tmp/remoteruntest.log`
+  `./tests/remoteruntest -k test_destroy > /tmp/remoteruntest.log 2>&1; echo $?; tail -90 /tmp/remoteruntest.log`
 - Do not start two runs at the same time. They use the same pools.
 
 ### Before you run the tests

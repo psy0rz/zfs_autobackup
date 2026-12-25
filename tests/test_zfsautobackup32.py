@@ -68,11 +68,12 @@ test_target1/test_source2/fs2/sub@test-20101111000001
         with mocktime("20101111000001"):
             # try the old way and fail:
             self.assertEqual(ZfsAutobackup(
-                "test test_target1 --no-progress --verbose --allow-empty --destroy-incompatible --no-guid-check".split(
+                "test test_target1 --no-progress --verbose --allow-empty --destroy-incompatible-snapshots --no-guid-check".split(
                     " ")).run(), 1)
             # new way should be ok
             self.assertFalse(ZfsAutobackup(
-                "test test_target1 --no-progress --verbose --no-snapshot --destroy-incompatible".split(" ")).run())
+                "test test_target1 --no-progress --verbose --no-snapshot --destroy-incompatible-snapshots".split(
+                    " ")).run())
 
             r = shelltest("zfs list -H -o name -r -t snapshot,filesystem " + TEST_POOLS)
             self.assertMultiLineEqual(r, """

@@ -196,9 +196,9 @@ def sync_datasets(logger, source_node, source_datasets, target_node, bookmark_ta
                   send_pipes, recv_pipes, target_path, strip_path,
                   no_clone, no_send, no_bookmarks, no_thinning, no_thinning_missing,
                   filter_properties, set_properties,
-                  ignore_transfer_errors, holds, rollback, other_snapshots,
-                  destroy_incompatible, decrypt, encrypt, zfs_compressed, force,
-                  guid_check, property_format, debug,
+                  ignore_transfer_errors, holds, other_snapshots,
+                  destroy_changes, destroy_incompatible_snapshots, destroy_incompatible_datasets,
+                  decrypt, encrypt, zfs_compressed, guid_check, property_format, debug,
                   target_dataset_base, destroy_missing, utc):
     """Sync datasets, or thin-only on both sides.
 
@@ -220,13 +220,13 @@ def sync_datasets(logger, source_node, source_datasets, target_node, bookmark_ta
     :type set_properties: list[str]
     :type ignore_transfer_errors: bool
     :type holds: bool
-    :type rollback: bool
     :type other_snapshots: bool
-    :type destroy_incompatible: bool
+    :type destroy_changes: bool
+    :type destroy_incompatible_snapshots: bool
+    :type destroy_incompatible_datasets: bool
     :type decrypt: bool
     :type encrypt: bool
     :type zfs_compressed: bool
-    :type force: bool
     :type guid_check: bool
     :type property_format: str
     :type debug: bool
@@ -282,13 +282,15 @@ def sync_datasets(logger, source_node, source_datasets, target_node, bookmark_ta
                            features=common_features, filter_properties=filter_properties,
                            set_properties=set_properties,
                            ignore_recv_exit_code=ignore_transfer_errors,
-                           holds=holds, rollback=rollback,
+                           holds=holds,
                            also_other_snapshots=other_snapshots,
                            no_send=no_send,
-                           destroy_incompatible=destroy_incompatible,
+                           destroy_changes=destroy_changes,
+                           destroy_incompatible_snapshots=destroy_incompatible_snapshots,
+                           destroy_incompatible_datasets=destroy_incompatible_datasets,
                            send_pipes=send_pipes, recv_pipes=recv_pipes,
                            decrypt=decrypt, encrypt=encrypt,
-                           zfs_compressed=zfs_compressed, force=force,
+                           zfs_compressed=zfs_compressed,
                            guid_check=guid_check, use_bookmarks=use_bookmarks,
                            bookmark_tag=bookmark_tag,
                            property_format=property_format,

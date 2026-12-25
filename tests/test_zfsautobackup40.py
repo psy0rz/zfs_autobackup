@@ -287,7 +287,7 @@ test_target1/b/test_source2/fs2/sub@test-20101111000003
     def test_no_common_falls_back_to_incompatible(self):
         """If no common snapshot/bookmark exists with target, target snapshots
         must be reported as incompatible (instead of raising), so the user can
-        recover with --destroy-incompatible."""
+        recover with --destroy-incompatible-datasets."""
 
         # initial backup populates target and creates source bookmarks
         with mocktime("20101111000000"):
@@ -298,19 +298,25 @@ test_target1/b/test_source2/fs2/sub@test-20101111000003
         shelltest("zfs list -H -o name -t snapshot,bookmark -r test_source1 test_source2 "
                   "| xargs -rn1 zfs destroy")
 
-        # without --destroy-incompatible the run must fail: target snapshots are in the way
+        # without --destroy-incompatible-datasets the run must fail: target snapshots are in the way
         with mocktime("20101111000001"):
             self.assertTrue(ZfsAutobackup(
                 "test test_target1 --no-progress --verbose --allow-empty".split(" ")).run())
+
+            # --destroy-incompatible-snapshots should never destroy the whole history
+            self.assertTrue(ZfsAutobackup(
+                "test test_target1 --no-progress --verbose --no-snapshot --destroy-incompatible-snapshots".split(
+                    " ")).run())
 
         # target snapshots from the initial backup must still be there (nothing destroyed yet)
         r = shelltest("zfs list -H -o name -t snapshot test_target1/test_source1/fs1").strip()
         self.assertIn("test-20101111000000", r)
 
-        # with --destroy-incompatible -F the run succeeds: target is wiped and re-seeded
+        # with --destroy-incompatible-datasets the run succeeds: target is wiped and re-seeded
         with mocktime("20101111000002"):
             self.assertFalse(ZfsAutobackup(
-                "test test_target1 --no-progress --verbose --allow-empty --destroy-incompatible -F".split(" ")).run())
+                "test test_target1 --no-progress --verbose --allow-empty --destroy-incompatible-datasets".split(
+                    " ")).run())
 
         r = shelltest("zfs list -H -o name -t snapshot -r test_target1")
         self.assertNotIn("test-20101111000000", r)
@@ -333,7 +339,8 @@ test_target1/b/test_source2/fs2/sub@test-20101111000003
         # snapshot listing BEFORE running --test (to verify nothing changes)
         before = shelltest("zfs list -H -o name -r -t snapshot " + TEST_POOLS)
 
-        # --test without --destroy-incompatible -F: must fail and report "Incompatible dataset!"
+        # --test without --destroy-incompatible-datasets: must fail, show what is in the way and report
+        # "Incompatible dataset!"
         with OutputIO() as buf_out, OutputIO() as buf_err:
             with redirect_stdout(buf_out), redirect_stderr(buf_err):
                 with mocktime("20101111000001"):
@@ -343,15 +350,17 @@ test_target1/b/test_source2/fs2/sub@test-20101111000003
 
         print(combined)
         self.assertIn("Incompatible dataset", combined)
+        self.assertIn("test_target1/test_source1/fs1@test-20101111000000: Incompatible snapshot", combined)
         self.assertNotIn("STDERR", combined)
 
 
-        # --test WITH --destroy-incompatible -F: must succeed and warn "Overwriting incompatible dataset"
+        # --test WITH --destroy-incompatible-datasets: must succeed and warn "Overwriting incompatible dataset"
         with OutputIO() as buf_out, OutputIO() as buf_err:
             with redirect_stdout(buf_out), redirect_stderr(buf_err):
                 with mocktime("20101111000002"):
                     self.assertFalse(ZfsAutobackup(
-                        "test test_target1 --no-progress --verbose --allow-empty --test --destroy-incompatible -F".split(" ")).run())
+                        "test test_target1 --no-progress --verbose --allow-empty --test --destroy-incompatible-datasets".split(
+                            " ")).run())
             combined = buf_out.getvalue() + buf_err.getvalue()
 
         self.assertIn("Overwriting incompatible dataset", combined)
@@ -378,7 +387,7 @@ test_target1/b/test_source2/fs2/sub@test-20101111000003
         # snapshot listing BEFORE running --test (to verify nothing changes)
         before = shelltest("zfs list -H -o name -r -t snapshot " + TEST_POOLS)
 
-        # --test without --destroy-incompatible: must fail and warn about "Incompatible snapshot"
+        # --test without --destroy-incompatible-snapshots: must fail and warn about "Incompatible snapshot"
         with OutputIO() as buf_out, OutputIO() as buf_err:
             with redirect_stdout(buf_out), redirect_stderr(buf_err):
                 with mocktime("20101111000001"):
@@ -389,12 +398,13 @@ test_target1/b/test_source2/fs2/sub@test-20101111000003
         self.assertIn("Incompatible snapshot", combined)
         self.assertNotIn("STDERR", combined)
 
-        # --test WITH --destroy-incompatible: must succeed and still report "Incompatible snapshot"
+        # --test WITH --destroy-incompatible-snapshots: must succeed and still report "Incompatible snapshot"
         with OutputIO() as buf_out, OutputIO() as buf_err:
             with redirect_stdout(buf_out), redirect_stderr(buf_err):
                 with mocktime("20101111000002"):
                     self.assertFalse(ZfsAutobackup(
-                        "test test_target1 --no-progress --verbose --allow-empty --test --destroy-incompatible".split(" ")).run())
+                        "test test_target1 --no-progress --verbose --allow-empty --test --destroy-incompatible-snapshots".split(
+                            " ")).run())
             combined = buf_out.getvalue() + buf_err.getvalue()
 
         self.assertIn("Incompatible snapshot", combined)

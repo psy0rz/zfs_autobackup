@@ -242,7 +242,7 @@ test_target1/test_source2/fs2/sub                              encryptionroot  -
                              1)
             # should destroy incompatible and continue
             self.assertFalse(ZfsAutobackup(
-                "test test_target1 --verbose --no-progress --no-snapshot --destroy-incompatible".split(" ")).run())
+                "test test_target1 --verbose --no-progress --no-snapshot --destroy-incompatible-snapshots".split(" ")).run())
 
         r = shelltest("zfs get -r -t filesystem encryptionroot test_target1")
         self.assertMultiLineEqual(r, """

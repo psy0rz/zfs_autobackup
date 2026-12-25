@@ -102,15 +102,16 @@ test_target1/b/test_target1/a/test_source2/fs2/sub@test-20101111000001
             self.assertFalse(
                 ZfsAutobackup("test test_target1 --no-progress --verbose --debug --zfs-compressed".split(" ")).run())
 
-    def test_force(self):
-        """test 1:1 replication"""
+    def test_one_to_one_replication(self):
+        """test 1:1 replication, this has to overwrite the existing (empty) pool dataset"""
 
         shelltest("zfs set autobackup:test=true test_source1")
 
         with mocktime("20101111000000"):
             self.assertFalse(
                 ZfsAutobackup(
-                    "test test_target1 --no-progress --verbose --debug --force --strip-path=1".split(" ")).run())
+                    "test test_target1 --no-progress --verbose --debug --destroy-incompatible-datasets --strip-path=1".split(
+                        " ")).run())
 
             r = shelltest("zfs list -H -o name -r -t snapshot test_target1")
             self.assertMultiLineEqual(r, """

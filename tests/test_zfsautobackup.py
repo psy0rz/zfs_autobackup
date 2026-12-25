@@ -679,30 +679,61 @@ test_target1/test_source2/fs2/sub                      canmount  noauto    local
 test_target1/test_source2/fs2/sub@test-20101111000000  canmount  -         -
 """)
 
-    def test_rollback(self):
+    def test_destroy_levels(self):
+        """each destroy level should include the less dangerous levels, but never a more dangerous one"""
+
+        for (options, expected_levels) in [
+            ("", (False, False, False)),
+            (" --destroy-changes", (True, False, False)),
+            (" --destroy-incompatible-snapshots", (True, True, False)),
+            (" --destroy-incompatible-datasets", (True, True, True)),
+        ]:
+            args = ZfsAutobackup("test test_target1 --no-progress{}".format(options).split(" ")).args
+            self.assertEqual(expected_levels, (args.destroy_changes, args.destroy_incompatible_snapshots,
+                                               args.destroy_incompatible_datasets))
+
+    def test_destroy_changes(self):
 
         # initial backup
         with mocktime("20101111000000"):
             self.assertFalse(ZfsAutobackup("test test_target1 --no-progress --verbose".split(" ")).run())
 
-        # make change
+        # make change (zfs only updates the written property after a sync)
         r = shelltest("touch /test_target1/test_source1/fs1/change.txt")
+        r = shelltest("zpool sync test_target1")
 
         with mocktime("20101111000001"):
-            # should fail (busy)
-            self.assertTrue(ZfsAutobackup("test test_target1 --no-progress --verbose --allow-empty".split(" ")).run())
+            # nothing to send, so changes are no problem
+            self.assertFalse(
+                ZfsAutobackup("test test_target1 --no-progress --verbose --no-snapshot".split(" ")).run())
+            self.assertFalse(
+                ZfsAutobackup("test test_target1 --no-progress --verbose --no-snapshot --destroy-changes".split(
+                    " ")).run())
+            self.assertTrue(os.path.exists("/test_target1/test_source1/fs1/change.txt"))
+
+            # should fail (modified) and tell what to do, also with --test
+            for extra_args in [" --test", ""]:
+                with OutputIO() as buf:
+                    with redirect_stderr(buf):
+                        self.assertTrue(ZfsAutobackup(
+                            ("test test_target1 --no-progress --verbose --allow-empty" + extra_args).split(" ")).run())
+                    self.assertIn("Use --destroy-changes to discard these changes.", buf.getvalue())
+
+        self.assertTrue(os.path.exists("/test_target1/test_source1/fs1/change.txt"))
 
         with mocktime("20101111000002"):
-            # rollback, should succeed
-            self.assertFalse(
-                ZfsAutobackup("test test_target1 --no-progress --verbose --allow-empty --rollback".split(" ")).run())
+            # does a rollback, should succeed
+            self.assertFalse(ZfsAutobackup(
+                "test test_target1 --no-progress --verbose --allow-empty --destroy-changes".split(" ")).run())
 
-    def test_rollback_initial(self):
-        """--rollback should also work if the target datasets dont exist yet"""
+        self.assertFalse(os.path.exists("/test_target1/test_source1/fs1/change.txt"))
+
+    def test_destroy_changes_initial(self):
+        """--destroy-changes should also work if the target datasets dont exist yet"""
 
         with mocktime("20101111000000"):
             self.assertFalse(
-                ZfsAutobackup("test test_target1 --no-progress --verbose --rollback".split(" ")).run())
+                ZfsAutobackup("test test_target1 --no-progress --verbose --destroy-changes".split(" ")).run())
 
         r = shelltest("zfs list -H -o name -r -t snapshot,filesystem test_target1")
         self.assertMultiLineEqual(r, """
@@ -717,6 +748,158 @@ test_target1/test_source2/fs2
 test_target1/test_source2/fs2/sub
 test_target1/test_source2/fs2/sub@test-20101111000000
 """)
+
+    def test_destroy_changes_keeps_snapshots(self):
+        """with a common snapshot, all destroy levels should only discard the changes after the latest target
+        snapshot. They should not destroy newer (compatible) target snapshots, like zfs recv -F does."""
+
+        # initial backup
+        with mocktime("20101111000000"):
+            self.assertFalse(ZfsAutobackup("test test_target1 --no-progress --verbose".split(" ")).run())
+
+        # compatible snapshot of someone else, and a change after that
+        shelltest("zfs snapshot test_target1/test_source1/fs1@compatible1")
+        shelltest("touch /test_target1/test_source1/fs1/change.txt")
+        shelltest("zpool sync test_target1")
+
+        with mocktime("20101111000001"):
+            # should fail (modified)
+            self.assertTrue(ZfsAutobackup("test test_target1 --no-progress --verbose --allow-empty".split(" ")).run())
+
+        with mocktime("20101111000002"):
+            self.assertFalse(ZfsAutobackup(
+                "test test_target1 --no-progress --verbose --allow-empty --destroy-incompatible-datasets".split(
+                    " ")).run())
+
+        r = shelltest("zfs list -H -o name -t snapshot test_target1/test_source1/fs1")
+        self.assertMultiLineEqual(r, """
+test_target1/test_source1/fs1@test-20101111000000
+test_target1/test_source1/fs1@compatible1
+test_target1/test_source1/fs1@test-20101111000001
+test_target1/test_source1/fs1@test-20101111000002
+""")
+        self.assertFalse(os.path.exists("/test_target1/test_source1/fs1/change.txt"))
+
+    def test_destroy_nothing_if_nothing_is_sent(self):
+        """an incompatible target is no problem if we dont send anything, and should never be destroyed in that case"""
+
+        # no common snapshot, and changes after the latest snapshot
+        shelltest("zfs create -p test_target1/test_source1/fs1")
+        shelltest("zfs snapshot test_target1/test_source1/fs1@unknown")
+        shelltest("touch /test_target1/test_source1/fs1/unknown.txt")
+        shelltest("zpool sync test_target1")
+
+        with mocktime("20101111000000"):
+            # source has no snapshots yet, so nothing to send
+            self.assertFalse(ZfsAutobackup(
+                "test test_target1 --no-progress --verbose --no-snapshot --destroy-incompatible-datasets".split(
+                    " ")).run())
+
+            # there is something to send now, but we dont want to
+            self.assertFalse(ZfsAutobackup(
+                "test test_target1 --no-progress --verbose --no-send --destroy-incompatible-datasets".split(
+                    " ")).run())
+            self.assertFalse(ZfsAutobackup(
+                "test test_target1 --no-progress --verbose --no-snapshot --no-send".split(" ")).run())
+
+            # should fail if we do want to send
+            self.assertTrue(ZfsAutobackup(
+                "test test_target1 --no-progress --verbose --no-snapshot".split(" ")).run())
+
+        r = shelltest("zfs list -H -o name -t snapshot test_target1/test_source1/fs1")
+        self.assertMultiLineEqual(r, """
+test_target1/test_source1/fs1@unknown
+""")
+        self.assertTrue(os.path.exists("/test_target1/test_source1/fs1/unknown.txt"))
+
+    def test_destroy_incompatible_datasets_without_snapshots(self):
+        """an existing target dataset without snapshots should only be overwritten with
+        --destroy-incompatible-datasets, not with --destroy-incompatible-snapshots"""
+
+        shelltest("zfs create -p test_target1/test_source1/fs1")
+        shelltest("touch /test_target1/test_source1/fs1/unknown.txt")
+
+        with mocktime("20101111000000"):
+            self.assertTrue(ZfsAutobackup(
+                "test test_target1 --no-progress --verbose --destroy-incompatible-snapshots".split(" ")).run())
+
+        self.assertTrue(os.path.exists("/test_target1/test_source1/fs1/unknown.txt"))
+        r = shelltest("zfs list -H -o name -t snapshot test_target1/test_source1/fs1")
+        self.assertMultiLineEqual(r, "\n")
+
+        with mocktime("20101111000001"):
+            self.assertFalse(ZfsAutobackup(
+                "test test_target1 --no-progress --verbose --allow-empty --destroy-incompatible-datasets".split(
+                    " ")).run())
+
+        self.assertFalse(os.path.exists("/test_target1/test_source1/fs1/unknown.txt"))
+        r = shelltest("zfs list -H -o name -t snapshot test_target1/test_source1/fs1")
+        self.assertMultiLineEqual(r, """
+test_target1/test_source1/fs1@test-20101111000000
+test_target1/test_source1/fs1@test-20101111000001
+""")
+
+    def test_incompatible_snapshots_with_same_name_are_not_thinned(self):
+        """target snapshots with the same name as a source snapshot, but another guid, are incompatible: the thinner should
+        never destroy them. There is no common snapshot here, so --destroy-incompatible-snapshots is not enough and the run
+        should fail without destroying anything."""
+
+        # target snapshots that are not related to the source, but have the same names
+        shelltest("zfs create -p test_target1/test_source1/fs1")
+        for snapshot_name in ["test-20101111000000", "test-20101111000001", "test-20101111000002"]:
+            shelltest("zfs snapshot test_source1/fs1@" + snapshot_name)
+            shelltest("touch /test_target1/test_source1/fs1/" + snapshot_name)
+            shelltest("zfs snapshot test_target1/test_source1/fs1@" + snapshot_name)
+
+        with mocktime("20101111000003"):
+            self.assertTrue(ZfsAutobackup(
+                "test test_target1 --no-progress --verbose --allow-empty --keep-target=1 --destroy-incompatible-snapshots".split(
+                    " ")).run())
+
+        r = shelltest("zfs list -H -o name -t snapshot test_target1/test_source1/fs1")
+        self.assertMultiLineEqual(r, """
+test_target1/test_source1/fs1@test-20101111000000
+test_target1/test_source1/fs1@test-20101111000001
+test_target1/test_source1/fs1@test-20101111000002
+""")
+
+    def test_incompatible_snapshots_with_same_name_are_replaced(self):
+        """if incompatible target snapshots are destroyed, the source snapshots with the same names should be sent, so
+        there is no gap in the target history."""
+
+        with mocktime("20101111000000"):
+            self.assertFalse(ZfsAutobackup("test test_target1 --no-progress --verbose --allow-empty".split(" ")).run())
+
+        # different snapshots with the same names on source and target
+        for snapshot_name in ["test-20101111000001", "test-20101111000002"]:
+            shelltest("touch /test_source1/fs1/source_" + snapshot_name)
+            shelltest("zfs snapshot test_source1/fs1@" + snapshot_name)
+            shelltest("touch /test_target1/test_source1/fs1/target_" + snapshot_name)
+            shelltest("zfs snapshot test_target1/test_source1/fs1@" + snapshot_name)
+
+        with mocktime("20101111000003"):
+            # --test should also succeed
+            self.assertFalse(ZfsAutobackup(
+                "test test_target1 --no-progress --verbose --allow-empty --destroy-incompatible-snapshots --test".split(
+                    " ")).run())
+
+        with mocktime("20101111000003"):
+            self.assertFalse(ZfsAutobackup(
+                "test test_target1 --no-progress --verbose --allow-empty --destroy-incompatible-snapshots".split(
+                    " ")).run())
+
+        r = shelltest("zfs list -H -o name -t snapshot test_target1/test_source1/fs1")
+        self.assertMultiLineEqual(r, """
+test_target1/test_source1/fs1@test-20101111000000
+test_target1/test_source1/fs1@test-20101111000001
+test_target1/test_source1/fs1@test-20101111000002
+test_target1/test_source1/fs1@test-20101111000003
+""")
+
+        # should be the snapshots from the source
+        self.assertMultiLineEqual(
+            shelltest("zfs list -H -o guid -t snapshot test_source1/fs1"),
+            shelltest("zfs list -H -o guid -t snapshot test_target1/test_source1/fs1"))
 
     def test_destroyincompat(self):
 
@@ -745,16 +928,30 @@ test_target1/test_source2/fs2/sub@test-20101111000000
             # should fail, now incompatible
             self.assertTrue(ZfsAutobackup("test test_target1 --no-progress --verbose --allow-empty".split(" ")).run())
 
+        with OutputIO() as buf:
+            with redirect_stderr(buf), mocktime("20101111000002"):
+                # --destroy-changes should fail without destroying anything
+                self.assertTrue(ZfsAutobackup(
+                    "test test_target1 --no-progress --verbose --no-snapshot --destroy-changes".split(" ")).run())
+            self.assertIn("Use --destroy-incompatible-snapshots to destroy them.", buf.getvalue())
+
+        self.assertIn("@incompatible1", shelltest("zfs list -H -o name -t snapshot test_target1/test_source1/fs1"))
+        self.assertTrue(os.path.exists("/test_target1/test_source1/fs1/change.txt"))
+
+        # also a change after the incompatible snapshot
+        shelltest("touch /test_target1/test_source1/fs1/change2.txt")
+
         with mocktime("20101111000003"):
             # --test should succeed by destroying incompatibles
             self.assertFalse(ZfsAutobackup(
-                "test test_target1 --no-progress --verbose --allow-empty --destroy-incompatible --test".split(
+                "test test_target1 --no-progress --verbose --allow-empty --destroy-incompatible-snapshots --test".split(
                     " ")).run())
 
         with mocktime("20101111000003"):
             # should succeed by destroying incompatibles
             self.assertFalse(ZfsAutobackup(
-                "test test_target1 --no-progress --verbose --allow-empty --destroy-incompatible".split(" ")).run())
+                "test test_target1 --no-progress --verbose --allow-empty --destroy-incompatible-snapshots".split(
+                    " ")).run())
 
         r = shelltest("zfs list -H -o name -r -t snapshot,filesystem test_target1")
         self.assertMultiLineEqual(r, """
