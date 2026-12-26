@@ -18,7 +18,36 @@ python -m zfs_autobackup.ZfsAutobackup --help
 python -m zfs_autobackup.ZfsCheck --help
 ```
 
-Run the tests from the repository root:
+There is no linter or formatter configuration.
+
+There are two test suites. CI runs both:
+
+- `regression/`: the new pytest suite. **Write new tests here.**
+- `tests/`: the old unittest suite. It stays until all its tests are ported. Do not add tests to it.
+
+### Run the new tests (`regression/`)
+
+Run them from the repository root. They run in parallel. All arguments go to pytest:
+
+```sh
+sudo ./regression/run_tests                        # all tests, with coverage (CI uses this script)
+sudo ./regression/run_tests -k test_incremental    # one test
+sudo ./regression/run_tests -n 0                   # not parallel
+./regression/run_tests_remote -k test_incremental  # the same, on the remote test machine (for example from macOS)
+python -m pytest regression/test_thinner_parsing.py    # without root and ZFS
+```
+
+- The tests use **real ZFS** on sparse files in `/tmp`. They need root, ZFS and SSH access to localhost.
+- Each test has its own pools and its own directory, `/tmp/zfs_autobackup_test_<id>/`. You can start more than one run at
+  the same time.
+- If a run is killed, the next run removes the pools that stayed behind.
+- `run_tests` can add a key to `/root/.ssh/authorized_keys`. It does not change `~/.ssh/config`.
+- `run_tests_remote` copies the working tree in the same way as `tests/remoteruntest`. See the notes about `rsync` below.
+- If you cannot run the tests, say so. Do not replace ZFS with mocks to make them run.
+
+### Run the old tests (`tests/`)
+
+Run them from the repository root:
 
 ```sh
 sudo ./tests/run_tests                               # all tests, with coverage (CI uses this script)
@@ -27,9 +56,7 @@ sudo ./tests/run_tests_docker -k test_thinner        # the same, in a privileged
 python -m unittest tests.test_thinner_parsing tests.test_blockhasher_skip    # the only ones without root and ZFS
 ```
 
-There is no linter or formatter configuration.
-
-### Run the tests on the remote test machine
+### Run the old tests on the remote test machine
 
 Use `tests/remoteruntest` if the local machine has no ZFS (for example macOS). Run it from the repository root:
 
@@ -47,7 +74,7 @@ Use `tests/remoteruntest` if the local machine has no ZFS (for example macOS). R
   `./tests/remoteruntest -k test_destroy > /tmp/remoteruntest.log 2>&1; echo $?; tail -90 /tmp/remoteruntest.log`
 - Do not start two runs at the same time. They use the same pools.
 
-### Before you run the tests
+### Before you run the old tests
 
 - The tests use **real ZFS** on the ramdisks `/dev/ram0` to `/dev/ram2`. They need Linux, root, the `brd` kernel module
   and SSH access to localhost.
@@ -56,7 +83,6 @@ Use `tests/remoteruntest` if the local machine has no ZFS (for example macOS). R
   `/root/.ssh/authorized_keys`. Use a test machine.
 - `tests/basetest.py` runs `zfs --version` and `setuid(0)` on import. Thus also pure Python tests, such as
   `test_thinner.py`, fail on a machine without ZFS (for example macOS).
-- If you cannot run the tests, say so. Do not replace ZFS with mocks to make them run.
 
 ## Architecture
 
@@ -148,7 +174,42 @@ and `test_verify.py` is skipped. Do not use it as an example.
 
 ## Writing tests
 
-Copy a test near your subject and adapt it. The usual pattern is:
+New tests go in `regression/`. The `env` fixture gives an empty source pool and an empty target pool:
+
+```python
+from regression.zfs_test_environment import ZfsTestEnvironment
+
+
+def test_incremental(env: ZfsTestEnvironment):
+    env.source.create("data")
+    env.backup(at=0)
+    env.backup("--allow-empty", at=1)
+    assert env.target.snapshots("data") == [0, 1]
+```
+
+- Make only the datasets that the test needs. Usually that is one dataset.
+- `create()` and `clone()` of `env.source` also set the `autobackup:` property, by default to `true`. Use
+  `autobackup="child"` for a different value, or `autobackup=None` to not set it (for example for a child that must
+  inherit it). On `env.target` they never set it. Use `env.source.set_autobackup()` to change it later in the test.
+- `at` is the current time during the run, in seconds after 2010-11-11 00:00:00. Use `DAY`, `MONTH` and `YEAR` for thinner
+  tests. A snapshot of our backup is shown as its time (`0`), all other snapshots as their name (`"base"`).
+- Use the same dataset name on both sides: `env.target.snapshots("data")` looks at the backup of the source dataset
+  `data`.
+- `backup()` checks that the run succeeds. Use `fails=True` if it must fail. It returns the output of the run.
+- Use `env.check_test_mode(at=0)` before the real run if the test is about new behavior. It checks that `--test` changes
+  nothing and shows no errors.
+- Use `all_snapshots()` if the test must prove that nothing else was made or destroyed.
+- For special cases, get the real name with `env.source.name("data")` and use `env.shell()`. Do not put a pool name or
+  a backup name in a test: they are different in each run.
+- Run `zfs-autobackup` only through `env.backup()` and `env.check_test_mode()`. They lock the list of pools, because the
+  program looks at the pools of all tests that run at that moment.
+- Always annotate `env` with its type, so that editors can complete it.
+- The classes are in `regression/zfs_test_environment.py`. Add a helper method there only if more than one test needs it.
+  Always import it as `regression.zfs_test_environment`, otherwise Python loads the module two times.
+
+### Old tests
+
+This is the pattern in `tests/`. You need it to change or to port an old test:
 
 ```python
 from basetest import *

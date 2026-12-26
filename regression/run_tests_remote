@@ -1,0 +1,23 @@
+#!/bin/bash
+
+# Copy the working tree to the test machine and run the pytest regression tests there. Arguments are passed to pytest.
+
+set -e
+
+HOST=root@debian13-zfs
+DST=/root/zfs-autobackup
+# virtualenv on the remote host (created by PyCharm), has python and the needed modules
+REMOTE_VENV=/root/.virtualenvs/zfs_autobackup
+
+cd "$(dirname "$0")/.."
+
+rsync --delete -a . "$HOST:$DST"
+
+# quote the arguments, because the remote shell parses them again
+QUOTED_ARGUMENTS=""
+if [ $# -gt 0 ]; then
+    QUOTED_ARGUMENTS=$(printf '%q ' "$@")
+fi
+
+# NOTE: \$PATH is escaped, because it should be the PATH of the remote host
+ssh "$HOST" "export PATH=$REMOTE_VENV/bin:\$PATH; cd $DST && ./regression/run_tests $QUOTED_ARGUMENTS"
