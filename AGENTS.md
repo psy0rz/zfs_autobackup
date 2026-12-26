@@ -23,7 +23,8 @@ There is no linter or formatter configuration.
 There are two test suites. CI runs both:
 
 - `regression/`: the new pytest suite. **Write new tests here.**
-- `tests/`: the old unittest suite. It stays until all its tests are ported. Do not add tests to it.
+- `tests/`: the old unittest suite. All its tests are ported to `regression/`, except `test_verify.py` (see "Not
+  finished"). Do not add tests to it.
 
 ### Run the new tests (`regression/`)
 
@@ -34,10 +35,13 @@ sudo ./regression/run_tests                        # all tests, with coverage (C
 sudo ./regression/run_tests -k test_incremental    # one test
 sudo ./regression/run_tests -n 0                   # not parallel
 ./regression/run_tests_remote -k test_incremental  # the same, on the remote test machine (for example from macOS)
-python -m pytest regression/test_thinner_parsing.py    # without root and ZFS
+python -m pytest regression/test_thinner.py        # without root and ZFS
 ```
 
-- The tests use **real ZFS** on sparse files in `/tmp`. They need root, ZFS and SSH access to localhost.
+- The tests use **real ZFS** on sparse files in `/tmp`. They need root, ZFS, SSH access to localhost, `mbuffer` and the
+  compression programs from `compressors.py`.
+- These files do not need root and ZFS: `test_arguments.py`, `test_cmd_pipe.py`, `test_hashers.py`,
+  `test_log_console.py` and `test_thinner.py`.
 - Each test has its own pools and its own directory, `/tmp/zfs_autobackup_test_<id>/`. You can start more than one run at
   the same time.
 - If a run is killed, the next run removes the pools that stayed behind.
@@ -195,6 +199,9 @@ def test_incremental(env: ZfsTestEnvironment):
   tests. A snapshot of our backup is shown as its time (`0`), all other snapshots as their name (`"base"`).
 - Use the same dataset name on both sides: `env.target.snapshots("data")` looks at the backup of the source dataset
   `data`.
+- Extra arguments of `create()` are options for `zfs create`: `env.source.create("volume", "-V", "10M")`.
+- `write()` writes a file with random data. `has_written_data()` tells if that file still exists.
+- `env.create_target("second")` makes an extra target path. Use it with `env.backup(target=second_target, at=0)`.
 - `backup()` checks that the run succeeds. Use `fails=True` if it must fail. It returns the output of the run.
 - Use `env.check_test_mode(at=0)` before the real run if the test is about new behavior. It checks that `--test` changes
   nothing and shows no errors.

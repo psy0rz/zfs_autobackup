@@ -48,6 +48,16 @@ def test_teardown_removes_everything(env: ZfsTestEnvironment):
     assert not os.path.exists(environment.directory)
 
 
+def test_destroy_pool_with_a_dataset_mounted_over_its_child(env: ZfsTestEnvironment):
+    """A bug in the program can cause this. It should not block the test runs after that."""
+    env.source.create("data/child")
+    env.shell("zfs unmount {data}; zfs mount {data}/child; zfs mount {data}".format(data=env.source.name("data")))
+
+    env.source.destroy_pool()
+
+    assert not env.source.pool_exists()
+
+
 def test_only_stale_environments_are_removed(env: ZfsTestEnvironment, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     # use our own temporary directory, otherwise another test run that starts now would remove the stale one
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))

@@ -1,0 +1,40 @@
+"""Count the commands that a backup runs. Every extra command per dataset or snapshot is slow over ssh.
+
+If one of these fails because your change needs less commands: great, lower the number.
+"""
+from unittest import mock
+
+import pytest
+
+from regression.zfs_test_environment import ZfsTestEnvironment
+from zfs_autobackup.ExecuteNode import ExecuteNode
+
+# Enough to make the commands per item much more important than the fixed number of commands per run.
+ITEM_COUNT = 40
+
+
+def commands_per_item(env: ZfsTestEnvironment, at: int) -> float:
+    with mock.patch.object(ExecuteNode, "run", autospec=True, side_effect=ExecuteNode.run) as run_mock:
+        env.backup("--allow-empty", "--no-holds", "--keep-source=1000", "--keep-target=1000", at=at)
+    print("Commands: {}, per item: {}".format(run_mock.call_count, run_mock.call_count / ITEM_COUNT))
+    return run_mock.call_count / ITEM_COUNT
+
+
+def test_commands_per_snapshot(env: ZfsTestEnvironment):
+    env.source.create("data")
+    for snapshot_time in range(ITEM_COUNT):
+        env.source.snapshot("data", at=snapshot_time)
+
+    # sends all the snapshots
+    assert commands_per_item(env, at=ITEM_COUNT) == pytest.approx(5, abs=0.9)
+
+    # existing snapshots should not cost anything
+    assert commands_per_item(env, at=ITEM_COUNT + 1) < 0.9
+
+
+def test_commands_per_dataset(env: ZfsTestEnvironment):
+    for dataset_number in range(ITEM_COUNT):
+        env.source.create("data{}".format(dataset_number))
+
+    assert commands_per_item(env, at=0) == pytest.approx(9, abs=0.9)
+    assert commands_per_item(env, at=1) == pytest.approx(12, abs=0.9)

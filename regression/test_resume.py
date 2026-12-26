@@ -1,4 +1,8 @@
-"""Resuming or aborting an interrupted transfer."""
+"""Resuming or aborting an interrupted transfer, and other transfer errors."""
+import shutil
+
+import pytest
+
 from regression.zfs_test_environment import ZfsTestEnvironment
 
 
@@ -21,12 +25,106 @@ def test_resume_incremental(env: ZfsTestEnvironment):
     assert env.target.snapshots("data") == [0, 1]
 
 
-def test_abort_invalid_resume(env: ZfsTestEnvironment):
+def test_resume_clone(env: ZfsTestEnvironment):
+    """The clone already exists on the target because of the partial receive, but it should still become a clone."""
+    env.source.create("data")
+    env.source.snapshot("data@base")
+    env.backup("--other-snapshots", at=0)
+    env.source.clone("data@base", "clone")
+    env.leave_partial_receive("clone", at=1)
+
+    assert ": resuming" in env.check_test_mode(at=2)
+    assert ": resuming" in env.backup(at=2)
+    assert env.target.snapshots("clone") == [1]
+    assert env.target.origin("clone") == "data@base"
+
+
+# ---- resumes that have to be aborted
+
+
+def test_abort_invalid_initial(env: ZfsTestEnvironment):
     """The snapshot that was being sent is gone, so it can't be resumed."""
+    env.source.create("data")
+    env.leave_partial_receive("data", at=0)
+    env.source.destroy("data", at=0)
+
+    env.backup("--test", at=1)  # check_test_mode() is too strict: zfs shows an error about the missing snapshot
+    assert "Aborting resume, its no longer valid" in env.backup(at=1)
+    assert env.target.snapshots("data") == [1]
+
+
+def test_abort_invalid_incremental(env: ZfsTestEnvironment):
     env.source.create("data")
     env.backup(at=0)
     env.leave_partial_receive("data", at=1)
     env.source.destroy("data", at=1)
 
+    env.backup("--test", at=2)
     assert "Aborting resume, its no longer valid" in env.backup(at=2)
     assert env.target.snapshots("data") == [0, 2]
+
+
+def test_abort_unwanted(env: ZfsTestEnvironment):
+    """The target doesn't want to keep the snapshot that was being sent anymore."""
+    env.source.create("data")
+    env.backup(at=0)
+    env.leave_partial_receive("data", at=1)
+
+    assert "Aborting resume" in env.backup("--allow-empty", "--keep-target=0", at=2)
+    assert env.target.snapshots("data") == [2]
+
+
+def test_invalid_resume_without_anything_to_send(env: ZfsTestEnvironment):
+    env.source.create("data")
+    env.backup(at=0)
+    env.leave_partial_receive("data", at=1)
+    env.source.destroy("data", at=1)
+
+    env.backup("--no-snapshot", at=2)
+    assert env.target.snapshots("data") == [0]
+
+
+@pytest.mark.parametrize("is_clone", [False, True], ids=["normal", "clone"])
+def test_abort_while_overwriting_an_existing_dataset(env: ZfsTestEnvironment, is_clone: bool):
+    """Normally the target dataset is gone after aborting an initial transfer. But this one already existed, so it's still
+    there and we need permission to overwrite it."""
+    if is_clone:
+        env.source.create("origin")
+        env.source.snapshot("origin@base")
+        env.source.clone("origin@base", "data")
+    else:
+        env.source.create("data")
+    env.target.create("data")
+
+    env.leave_partial_receive("data", at=0)
+    env.source.destroy("data", at=0)
+    output = env.backup(at=1, fails=True)
+    assert "Aborting resume, its no longer valid" in output
+    assert "Use --destroy-incompatible-datasets" in output
+    env.source.destroy("data", at=1)
+
+    env.leave_partial_receive("data", at=2)
+    env.source.destroy("data", at=2)
+    output = env.backup("--destroy-incompatible-datasets", at=3)
+    assert "Aborting resume, its no longer valid" in output
+    assert ("Cannot replicate as clone: target dataset already exists" in output) == is_clone
+    assert env.target.snapshots("data") == [3]
+
+
+# ---- other transfer errors
+
+
+def test_ignore_transfer_errors(env: ZfsTestEnvironment, monkeypatch: pytest.MonkeyPatch):
+    """Sometimes zfs recv returns an error, while the snapshot was received correctly."""
+    # the real zfs command, but with another exit code
+    env.shell("mkdir {directory}/bin; install -m 755 /dev/stdin {directory}/bin/zfs <<'END'\n"
+              "#!/bin/sh\n"
+              "{zfs} \"$@\" || exit $?\n"
+              "[ \"$1\" != recv ]\n"
+              "END".format(directory=env.directory, zfs=shutil.which("zfs")))
+    monkeypatch.setenv("PATH", env.directory + "/bin", prepend=":")
+    env.source.create("data")
+
+    env.backup(at=0, fails=True)
+    env.backup("--allow-empty", "--ignore-transfer-errors", at=1)
+    assert env.target.snapshots("data") == [0, 1]

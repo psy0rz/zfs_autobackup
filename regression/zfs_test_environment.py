@@ -64,6 +64,14 @@ def _check_completed_command(completed_command: subprocess.CompletedProcess[str]
     return completed_command.stdout
 
 
+def write_ssh_config(ssh_config_path: str, *extra_options: str) -> None:
+    """Create a ssh config to connect to localhost without questions, and without touching the config of the user."""
+    options = ["BatchMode yes", "StrictHostKeyChecking no", "UserKnownHostsFile /dev/null", "LogLevel ERROR",
+               *extra_options]
+    with open(ssh_config_path, "w") as ssh_config_file:
+        ssh_config_file.write("Host *\n" + "".join("    {}\n".format(option) for option in options))
+
+
 @contextlib.contextmanager
 def _locked_file(lock_file_path: str, lock_mode: int) -> Iterator[None]:
     """The lock file is never removed, because another process could be waiting for it."""
@@ -90,20 +98,138 @@ def why_zfs_is_unusable() -> str | None:
     return None
 
 
-class ZfsTestPool:
-    """One side of the backup: env.source or env.target."""
+class ZfsTestDatasets:
+    """The datasets of the test below one path: env.source, env.target or a target of env.create_target()."""
 
-    def __init__(self, env: ZfsTestEnvironment, pool_name: str, dataset_prefix: str, image_path: str) -> None:
+    def __init__(self, env: ZfsTestEnvironment, path: str, dataset_prefix: str) -> None:
         """
-        :param pool_name: real name of the pool
+        :param path: real name of the pool or dataset that contains everything. For a target this is the TARGET-PATH.
         :param dataset_prefix: real name of the dataset that contains the datasets of the test
         """
         self.env = env
-        self.pool_name = pool_name
+        self.path = path
+        self.pool_name = path.split("/")[0]
         self.dataset_prefix = dataset_prefix
-        self.image_path = image_path
 
-    # ---- the pool itself
+    # ---- translate names
+
+    def name(self, dataset: str, at: int | None = None) -> str:
+        """Real ZFS name of a dataset, snapshot or bookmark. With at: the snapshot of our backup at that time."""
+        real_name = self.dataset_prefix + "/" + dataset
+        if at is not None:
+            real_name += "@" + self.env.snapshot_suffix(at)
+        return real_name
+
+    def _short_name(self, real_name: str) -> str:
+        """Reverse of name(). Names of datasets that are not below our prefix are left as they are."""
+        if real_name.startswith(self.dataset_prefix + "/"):
+            return real_name[len(self.dataset_prefix) + 1:]
+        return real_name
+
+    # ---- change things
+
+    def create(self, dataset: str, *zfs_create_options: str) -> None:
+        """Create a dataset, and its parents if needed. For example: create("volume", "-V", "10M")"""
+        run_command("zfs", "create", "-p", *zfs_create_options, self.name(dataset))
+
+    def snapshot(self, name: str, at: int | None = None) -> None:
+        """snapshot("data@base"), or snapshot("data", at=1) for a snapshot that looks like it was made by our backup"""
+        run_command("zfs", "snapshot", self.name(name, at))
+
+    def clone(self, snapshot: str, dataset: str) -> None:
+        run_command("zfs", "clone", self.name(snapshot), self.name(dataset))
+
+    def destroy(self, name: str, at: int | None = None) -> None:
+        run_command("zfs", "destroy", self.name(name, at))
+
+    def write(self, dataset: str, megabytes: int = 1) -> None:
+        """Write a file with (incompressible) random data. Replaces the file of the previous write()."""
+        with open(self._random_data_path(dataset), "wb") as random_data_file:
+            for _ in range(megabytes):
+                random_data_file.write(os.urandom(1024 * 1024))
+
+        # otherwise zfs doesn't see it as a change yet
+        run_command("zpool", "sync", self.pool_name)
+
+    def _random_data_path(self, dataset: str) -> str:
+        mountpoint = self.property(dataset, "mountpoint")
+        assert os.path.ismount(mountpoint), "{} is not mounted".format(self.name(dataset))
+        return os.path.join(mountpoint, "random_data")
+
+    # ---- look at things
+
+    def has_written_data(self, dataset: str) -> bool:
+        """Does the file of write() still exist?"""
+        return os.path.exists(self._random_data_path(dataset))
+
+    def property(self, dataset: str, property_name: str, at: int | None = None) -> str:
+        """Value of a property of a dataset, or of a snapshot. See name()"""
+        return run_command("zfs", "get", "-H", "-p", "-o", "value", property_name,
+                           self.name(dataset, at)).rstrip("\n")
+
+    def origin(self, dataset: str) -> str | None:
+        """Origin snapshot of a clone, or None if it's not a clone."""
+        real_origin = self.property(dataset, "origin")
+        return None if real_origin == "-" else self._short_name(real_origin)
+
+    def has_hold(self, dataset: str, at: int) -> bool:
+        """Does our backup have a hold on this snapshot?"""
+        hold_lines = run_command("zfs", "holds", "-H", self.name(dataset, at)).splitlines()
+        return "zfs_autobackup:" + self.env.backup_name in [hold_line.split("\t")[1] for hold_line in hold_lines]
+
+    def datasets(self) -> list[str]:
+        """All the datasets of the test. A dataset in an unexpected place is shown with its real name."""
+        real_names = run_command("zfs", "list", "-H", "-r", "-o", "name", "-t", "filesystem,volume",
+                                 self.path).splitlines()
+        return [self._short_name(real_name) for real_name in real_names
+                if real_name not in (self.path, self.dataset_prefix)]
+
+    def snapshots(self, dataset: str) -> list[TimeOrName]:
+        """Snapshots of a dataset, oldest first: the time for snapshots of our backup, otherwise the name.
+        For example: ["base", 0, 1]"""
+        return self._list_snapshots("-d", "1", self.name(dataset)).get(dataset, [])
+
+    def all_snapshots(self) -> dict[str, list[TimeOrName]]:
+        """Snapshots of all the datasets that have any. For example: {"data": [0, 1]}. A dataset in an unexpected place
+        is shown with its real name."""
+        return self._list_snapshots("-r", self.path)
+
+    def _list_snapshots(self, *zfs_list_arguments: str) -> dict[str, list[TimeOrName]]:
+        snapshots_per_dataset: dict[str, list[TimeOrName]] = {}
+        for real_name in run_command("zfs", "list", "-H", "-o", "name", "-t", "snapshot", "-s", "createtxg",
+                                     *zfs_list_arguments).splitlines():
+            real_dataset_name, suffix = real_name.split("@")
+            snapshots_per_dataset.setdefault(self._short_name(real_dataset_name), []).append(
+                self.env.time_or_suffix(suffix))
+        return snapshots_per_dataset
+
+    def bookmarks(self, dataset: str, target: ZfsTestDatasets | None = None) -> list[TimeOrName]:
+        """Bookmarks of a dataset, oldest first: the time for bookmarks that our backup made for this target (default
+        env.target), otherwise the name."""
+        target_path = (target or self.env.target).path
+        our_bookmark_tag = "__" + run_command("zfs", "get", "-H", "-p", "-o", "value", "guid", target_path).strip()
+        bookmarks: list[TimeOrName] = []
+        for real_name in run_command("zfs", "list", "-H", "-o", "name", "-t", "bookmark", "-s", "createtxg", "-d", "1",
+                                     self.name(dataset)).splitlines():
+            suffix = real_name.split("#")[1]
+            if suffix.endswith(our_bookmark_tag):
+                bookmarks.append(self.env.time_or_suffix(suffix[:-len(our_bookmark_tag)]))
+            else:
+                bookmarks.append(suffix)
+        return bookmarks
+
+    def describe(self) -> str:
+        """Everything below the path with the real names, to compare or to show to a human."""
+        return run_command("zfs", "list", "-r", "-t", "all", "-o", "name,guid,origin,userrefs,receive_resume_token",
+                           self.path)
+
+
+class ZfsTestPool(ZfsTestDatasets):
+    """env.source or env.target: a complete pool."""
+
+    def __init__(self, env: ZfsTestEnvironment, pool_name: str, dataset_prefix: str, image_path: str) -> None:
+        super().__init__(env, pool_name, dataset_prefix)
+        self.image_path = image_path
 
     def create_pool(self, *zpool_create_options: str) -> None:
         with open(self.image_path, "wb") as image_file:
@@ -129,129 +255,36 @@ class ZfsTestPool:
                 # can be busy for a moment, for example because udev is looking at a new volume
                 if time.monotonic() > give_up_time:
                     raise
+                self._unmount_last_mounted_first()
                 time.sleep(0.2)
 
         if os.path.exists(self.image_path):
             os.remove(self.image_path)
+
+    def _unmount_last_mounted_first(self) -> None:
+        """If a dataset was mounted over its own child, zpool destroy fails because it tries to unmount the child first."""
+        for mount_line in reversed(run_command("mount").splitlines()):
+            mount_match = re.match(r"^([^/@ ]+)\S* on (\S+) ", mount_line)
+            if mount_match and mount_match.group(1) == self.pool_name:
+                # if this fails, zpool destroy will fail again as well
+                subprocess.run(["umount", mount_match.group(2)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def recreate(self, *zpool_create_options: str) -> None:
         """Replace this pool by an empty one, created with other options. (e.g. "-d" to disable all features)"""
         self.destroy_pool()
         self.create_pool(*zpool_create_options)
 
-    # ---- translate names
-
-    def name(self, dataset: str, at: int | None = None) -> str:
-        """Real ZFS name of a dataset, snapshot or bookmark. With at: the snapshot of our backup at that time."""
-        real_name = self.dataset_prefix + "/" + dataset
-        if at is not None:
-            real_name += "@" + self.env.snapshot_suffix(at)
-        return real_name
-
-    def _short_name(self, real_name: str) -> str:
-        """Reverse of name(). Names of datasets that are not below our prefix are left as they are."""
-        if real_name.startswith(self.dataset_prefix + "/"):
-            return real_name[len(self.dataset_prefix) + 1:]
-        return real_name
-
-    # ---- change things
-
-    def create(self, dataset: str) -> None:
-        """Create a dataset, and its parents if needed."""
-        run_command("zfs", "create", "-p", self.name(dataset))
-
-    def snapshot(self, name: str, at: int | None = None) -> None:
-        """snapshot("data@base"), or snapshot("data", at=1) for a snapshot that looks like it was made by our backup"""
-        run_command("zfs", "snapshot", self.name(name, at))
-
-    def clone(self, snapshot: str, dataset: str) -> None:
-        run_command("zfs", "clone", self.name(snapshot), self.name(dataset))
-
-    def destroy(self, name: str, at: int | None = None) -> None:
-        run_command("zfs", "destroy", self.name(name, at))
-
-    def write(self, dataset: str, megabytes: int = 1) -> None:
-        """Write a file with (incompressible) random data."""
-        mountpoint = self.property(dataset, "mountpoint")
-        assert os.path.ismount(mountpoint), "{} is not mounted".format(self.name(dataset))
-        with open(os.path.join(mountpoint, "random_data"), "wb") as random_data_file:
-            for _ in range(megabytes):
-                random_data_file.write(os.urandom(1024 * 1024))
-
-        # otherwise zfs doesn't see it as a change yet
-        run_command("zpool", "sync", self.pool_name)
-
-    # ---- look at things
-
-    def property(self, dataset: str, property_name: str) -> str:
-        return run_command("zfs", "get", "-H", "-p", "-o", "value", property_name, self.name(dataset)).rstrip("\n")
-
-    def origin(self, dataset: str) -> str | None:
-        """Origin snapshot of a clone, or None if it's not a clone."""
-        real_origin = self.property(dataset, "origin")
-        return None if real_origin == "-" else self._short_name(real_origin)
-
-    def has_hold(self, dataset: str, at: int) -> bool:
-        """Does our backup have a hold on this snapshot?"""
-        hold_lines = run_command("zfs", "holds", "-H", self.name(dataset, at)).splitlines()
-        return "zfs_autobackup:" + self.env.backup_name in [hold_line.split("\t")[1] for hold_line in hold_lines]
-
-    def datasets(self) -> list[str]:
-        """All the datasets of the test. A dataset in an unexpected place is shown with its real name."""
-        real_names = run_command("zfs", "list", "-H", "-r", "-o", "name", "-t", "filesystem,volume",
-                                 self.pool_name).splitlines()
-        return [self._short_name(real_name) for real_name in real_names
-                if real_name not in (self.pool_name, self.dataset_prefix)]
-
-    def snapshots(self, dataset: str) -> list[TimeOrName]:
-        """Snapshots of a dataset, oldest first: the time for snapshots of our backup, otherwise the name.
-        For example: ["base", 0, 1]"""
-        return self._list_snapshots("-d", "1", self.name(dataset)).get(dataset, [])
-
-    def all_snapshots(self) -> dict[str, list[TimeOrName]]:
-        """Snapshots of all the datasets in the pool that have any. For example: {"data": [0, 1]}"""
-        return self._list_snapshots("-r", self.pool_name)
-
-    def _list_snapshots(self, *zfs_list_arguments: str) -> dict[str, list[TimeOrName]]:
-        snapshots_per_dataset: dict[str, list[TimeOrName]] = {}
-        for real_name in run_command("zfs", "list", "-H", "-o", "name", "-t", "snapshot", "-s", "createtxg",
-                                     *zfs_list_arguments).splitlines():
-            real_dataset_name, suffix = real_name.split("@")
-            snapshots_per_dataset.setdefault(self._short_name(real_dataset_name), []).append(
-                self.env.time_or_suffix(suffix))
-        return snapshots_per_dataset
-
-    def bookmarks(self, dataset: str) -> list[TimeOrName]:
-        """Bookmarks of a dataset, oldest first: the time for bookmarks that our backup made for env.target, otherwise
-        the name."""
-        our_bookmark_tag = "__" + run_command("zfs", "get", "-H", "-p", "-o", "value", "guid",
-                                              self.env.target.pool_name).strip()
-        bookmarks: list[TimeOrName] = []
-        for real_name in run_command("zfs", "list", "-H", "-o", "name", "-t", "bookmark", "-s", "createtxg", "-d", "1",
-                                     self.name(dataset)).splitlines():
-            suffix = real_name.split("#")[1]
-            if suffix.endswith(our_bookmark_tag):
-                bookmarks.append(self.env.time_or_suffix(suffix[:-len(our_bookmark_tag)]))
-            else:
-                bookmarks.append(suffix)
-        return bookmarks
-
-    def describe(self) -> str:
-        """Everything in the pool with the real names, to compare or to show to a human."""
-        return run_command("zfs", "list", "-r", "-t", "all", "-o", "name,guid,origin,userrefs,receive_resume_token",
-                           self.pool_name)
-
 
 class ZfsTestSourcePool(ZfsTestPool):
     """env.source: the only side where datasets are selected for the backup."""
 
-    def create(self, dataset: str, autobackup: str | None = "true") -> None:
-        """Create a dataset, and its parents if needed.
+    def create(self, dataset: str, *zfs_create_options: str, autobackup: str | None = "true") -> None:
+        """Create a dataset, and its parents if needed. For example: create("volume", "-V", "10M")
 
         :param autobackup: value of the autobackup property of our backup: "true", "false", "child" or "parent". Use
                            None to not set it, so it's inherited from the parent. (the created parents never get it)
         """
-        run_command("zfs", "create", "-p", *self._autobackup_property_options(autobackup), self.name(dataset))
+        super().create(dataset, *self._autobackup_property_options(autobackup), *zfs_create_options)
 
     def clone(self, snapshot: str, dataset: str, autobackup: str | None = "true") -> None:
         """Create a clone of a snapshot. See create() for autobackup."""
@@ -308,16 +341,10 @@ class ZfsTestEnvironment:
 
     def setup(self) -> None:
         os.mkdir(self.mount_directory)
-        with open(self.ssh_config_path, "w") as ssh_config_file:
-            ssh_config_file.write(
-                "Host *\n"
-                "    BatchMode yes\n"
-                "    StrictHostKeyChecking no\n"
-                "    UserKnownHostsFile /dev/null\n"
-                "    LogLevel ERROR\n"
-                "    ControlMaster auto\n"
-                "    ControlPersist 60\n"
-                "    ControlPath {}/ssh-%C\n".format(self.directory))
+        write_ssh_config(self.ssh_config_path,
+                         "ControlMaster auto",
+                         "ControlPersist 60",
+                         "ControlPath {}/ssh-%C".format(self.directory))
         self.source.create_pool()
         self.target.create_pool()
 
@@ -353,19 +380,27 @@ class ZfsTestEnvironment:
 
     # ---- steps for the tests
 
-    def backup(self, *options: str, at: int, fails: bool = False, send: bool = True) -> str:
+    def create_target(self, dataset: str, *zfs_create_options: str) -> ZfsTestDatasets:
+        """Create a dataset in the target pool to use as an extra target path, see the target option of backup()."""
+        target_path = self.target.pool_name + "/" + dataset
+        run_command("zfs", "create", *zfs_create_options, target_path)
+        return ZfsTestDatasets(self, target_path, target_path + "/" + self.source.pool_name)
+
+    def backup(self, *options: str, at: int, fails: bool = False, send: bool = True,
+               target: ZfsTestDatasets | None = None) -> str:
         """Run zfs-autobackup from source to target, and check if it succeeds.
 
         :param at: current time during the run
         :param fails: the run should fail instead
         :param send: False to specify no target path, so it only makes and thins snapshots
+        :param target: send to this target of create_target(), instead of env.target
         :return: output of the run (stdout and stderr)
         """
         __tracebackhide__ = True
 
         arguments = [self.backup_name]
         if send:
-            arguments.append(self.target.pool_name)
+            arguments.append((target or self.target).path)
         arguments += ["--verbose", "--no-progress", "--ssh-config=" + self.ssh_config_path]
         arguments += options
 
@@ -401,21 +436,33 @@ class ZfsTestEnvironment:
         assert "STDERR" not in output, "--test shows errors"
         return output
 
-    def leave_partial_receive(self, dataset: str, at: int) -> None:
-        """Make a snapshot with new data, and interrupt its transfer. This leaves a resume token on the target."""
+    def leave_partial_receive(self, dataset: str, at: int, target: ZfsTestDatasets | None = None) -> None:
+        """Make a snapshot with new data, and interrupt its transfer. This leaves a resume token on the target.
+
+        Sends it in the same way as the backup: as an incremental or a clone if possible, and otherwise as a full send
+        that overwrites the target dataset if it exists.
+        """
+        target = target or self.target
         self.source.write(dataset, megabytes=20)
-        send_command = "zfs send"
-        if dataset in self.target.datasets():
-            last_backup_time = max(snapshot for snapshot in self.target.snapshots(dataset) if isinstance(snapshot, int))
-            send_command += " -i " + self.source.name(dataset, at=last_backup_time)
         self.source.snapshot(dataset, at=at)
 
-        target_parent_name = self.target.name(dataset).rpartition("/")[0]
-        run_command("zfs", "create", "-p", target_parent_name)
-        run_shell_command("{} {} | head -c 9000000 | zfs recv -s -u {} || true".format(
-            send_command, self.source.name(dataset, at=at), self.target.name(dataset)))
+        send_command = "zfs send"
+        receive_command = "zfs recv -s -u"
+        if dataset not in target.datasets():
+            run_command("zfs", "create", "-p", target.name(dataset).rpartition("/")[0])
+            origin = self.source.origin(dataset)
+            if origin is not None:
+                send_command += " -i " + self.source.name(origin)
+        elif target.snapshots(dataset):
+            last_backup_time = max(snapshot for snapshot in target.snapshots(dataset) if isinstance(snapshot, int))
+            send_command += " -i " + self.source.name(dataset, at=last_backup_time)
+        else:
+            receive_command += " -F"
 
-        assert self.target.property(dataset, "receive_resume_token") != "-", "There is no resume token"
+        run_shell_command("{} {} | head -c 9000000 | {} {} || true".format(
+            send_command, self.source.name(dataset, at=at), receive_command, target.name(dataset)))
+
+        assert target.property(dataset, "receive_resume_token") != "-", "There is no resume token"
 
     def shell(self, command: str) -> str:
         """For special cases. Use name() of source and target to get the real names."""

@@ -1,0 +1,146 @@
+"""Finding the latest common snapshot, and protecting it: on the source with a bookmark, or with a hold if bookmarks
+can't be used. On the target always with a hold."""
+import pytest
+
+from regression.zfs_test_environment import ZfsTestEnvironment
+
+
+def test_bookmark_replaces_hold(env: ZfsTestEnvironment):
+    env.source.create("data")
+    env.backup(at=0)
+    env.backup("--allow-empty", at=1)
+
+    # only the last one is needed
+    assert env.source.bookmarks("data") == [1]
+    assert not env.source.has_hold("data", at=1)
+    assert env.target.has_hold("data", at=1)
+
+
+@pytest.mark.parametrize("side_without_features", ["source", "target"])
+def test_pool_without_bookmark_support_uses_hold(env: ZfsTestEnvironment, side_without_features: str):
+    # disables all the features
+    getattr(env, side_without_features).recreate("-d")
+    env.source.create("data")
+
+    env.backup(at=0)
+    env.backup("--allow-empty", at=1)
+
+    assert env.target.snapshots("data") == [0, 1]
+    assert env.source.has_hold("data", at=1)
+
+
+def test_missing_bookmark_falls_back_to_snapshot(env: ZfsTestEnvironment):
+    env.source.create("data")
+    env.backup(at=0)
+    env.shell("zfs list -H -o name -t bookmark {} | xargs -n1 zfs destroy".format(env.source.name("data")))
+    assert env.source.bookmarks("data") == []
+
+    env.backup("--allow-empty", at=1)
+
+    assert env.target.snapshots("data") == [0, 1]
+    assert env.source.bookmarks("data") == [1]
+
+
+def test_bookmark_of_another_snapshot_is_ignored(env: ZfsTestEnvironment):
+    """The bookmark has the correct name, but it was made from another snapshot."""
+    env.source.create("data")
+    env.backup(at=0)
+    bookmark_name = env.shell("zfs list -H -o name -t bookmark " + env.source.name("data")).strip()
+    env.source.snapshot("data@other")
+    env.shell("zfs destroy {bookmark}; zfs bookmark {other_snapshot} {bookmark}".format(
+        bookmark=bookmark_name, other_snapshot=env.source.name("data@other")))
+
+    assert "Bookmark has mismatching GUID" in env.backup("--allow-empty", at=1)
+
+    # it's not ours, so it shouldn't be destroyed
+    assert env.source.bookmarks("data") == [0, 1]
+    assert env.target.snapshots("data") == [0, 1]
+
+
+def test_disable_bookmarks_later(env: ZfsTestEnvironment):
+    """The existing bookmark should be left alone, and holds should be used instead."""
+    env.source.create("data")
+    env.backup(at=0)
+
+    env.backup("--allow-empty", "--no-bookmarks", at=1)
+    assert env.source.bookmarks("data") == [0]
+    assert env.source.has_hold("data", at=1)
+
+    env.backup("--allow-empty", at=2)
+    assert env.source.bookmarks("data") == [0, 2]
+    assert env.target.snapshots("data") == [0, 1, 2]
+
+
+def test_every_target_has_its_own_bookmark(env: ZfsTestEnvironment):
+    env.source.create("data")
+    first_target = env.create_target("first")
+    second_target = env.create_target("second")
+
+    env.backup(target=first_target, at=0)
+    env.backup("--no-snapshot", target=second_target, at=0)
+    env.backup("--allow-empty", target=second_target, at=1)
+
+    # bookmarks of the other target are shown with their name
+    assert env.source.bookmarks("data", target=first_target)[0] == 0
+    assert env.source.bookmarks("data", target=second_target)[1] == 1
+    assert len(env.source.bookmarks("data")) == 2
+
+    # still needs its old bookmark
+    env.backup("--no-snapshot", "--keep-source=0", target=first_target, at=2)
+    assert first_target.snapshots("data") == [0, 1]
+
+
+# ---- holds
+
+
+def test_hold_moves_to_the_latest_snapshot(env: ZfsTestEnvironment):
+    env.source.create("data")
+    env.backup("--no-bookmarks", at=0)
+    env.backup("--no-bookmarks", "--allow-empty", at=1)
+
+    for pool in (env.source, env.target):
+        assert not pool.has_hold("data", at=0)
+        assert pool.has_hold("data", at=1)
+
+
+def test_no_holds(env: ZfsTestEnvironment):
+    env.source.create("data")
+    env.backup("--no-bookmarks", "--no-holds", at=0)
+
+    assert not env.source.has_hold("data", at=0)
+    assert not env.target.has_hold("data", at=0)
+
+
+# ---- common snapshots that were not made by us
+
+
+@pytest.mark.parametrize("change_source_command", [
+    "true",
+    "zfs rename {data}@migrate {data}@renamed",
+    "zfs bookmark {data}@migrate {data}#renamed; zfs destroy {data}@migrate",
+], ids=["same_name", "renamed_snapshot", "renamed_bookmark"])
+def test_migrate_from_another_tool(env: ZfsTestEnvironment, change_source_command: str):
+    """Continue with any common snapshot or bookmark, also if only the guid is the same."""
+    env.source.create("data")
+    env.source.snapshot("data@migrate")
+    env.shell("zfs create {}; zfs send {} | zfs recv {}".format(
+        env.target.dataset_prefix, env.source.name("data@migrate"), env.target.name("data")))
+    env.shell(change_source_command.format(data=env.source.name("data")))
+
+    env.check_test_mode(at=0)
+    env.backup(at=0)
+
+    assert env.target.snapshots("data") == ["migrate", 0]
+
+
+def test_same_name_is_not_enough(env: ZfsTestEnvironment):
+    """Snapshots with the same name but another guid are not a common snapshot."""
+    env.source.create("data")
+    env.backup(at=0)
+    for pool in (env.source, env.target):
+        pool.snapshot("data@same_name")
+
+    env.backup("--allow-empty", "--no-guid-check", at=1, fails=True)
+    env.backup("--no-snapshot", at=2)
+
+    assert env.target.snapshots("data") == [0, "same_name", 1]

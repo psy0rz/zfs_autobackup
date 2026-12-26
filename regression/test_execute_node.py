@@ -1,0 +1,128 @@
+"""Running commands locally and over ssh. These tests don't need ZFS, but they do need ssh access to localhost."""
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+import pytest
+
+from regression.zfs_test_environment import write_ssh_config
+from zfs_autobackup.ExecuteNode import ExecuteError, ExecuteNode
+
+PIPE = ExecuteNode.PIPE
+
+
+def create_node(node_type: str, tmp_path: Path) -> ExecuteNode:
+    if node_type == "local":
+        return ExecuteNode(debug_output=True)
+
+    ssh_config_path = str(tmp_path / "ssh_config")
+    write_ssh_config(ssh_config_path)
+    return ExecuteNode(ssh_to="localhost", ssh_config=ssh_config_path, debug_output=True)
+
+
+@pytest.fixture(params=["local", "ssh"])
+def node(request: pytest.FixtureRequest, tmp_path: Path) -> ExecuteNode:
+    return create_node(request.param, tmp_path)
+
+
+@pytest.fixture(params=["from_local", "from_ssh"])
+def sending_node(request: pytest.FixtureRequest, tmp_path: Path) -> ExecuteNode:
+    return create_node(request.param.replace("from_", ""), tmp_path)
+
+
+@pytest.fixture(params=["to_local", "to_ssh"])
+def receiving_node(request: pytest.FixtureRequest, tmp_path: Path) -> ExecuteNode:
+    return create_node(request.param.replace("to_", ""), tmp_path)
+
+
+# ---- run()
+
+
+def test_output(node: ExecuteNode):
+    lines = "l1c1\tl1c2\nl2c1\tl2c2"
+    assert node.run(["echo", lines]) == ["l1c1\tl1c2", "l2c1\tl2c2"]
+    assert node.run(["echo", lines], tab_split=True) == [["l1c1", "l1c2"], ["l2c1", "l2c2"]]
+    assert node.run(["sh", "-c", "echo error >&2"], return_stderr=True) == ([], ["error"])
+
+
+def test_arguments_are_escaped(node: ExecuteNode):
+    special_characters = "><`'\"@&$()$bla\\/.* !#test _+-={}[]|${bla} $bla"
+    assert node.run(["echo", special_characters]) == [special_characters]
+    assert node.run(["echo", "|"]) == ["|"]
+
+
+def test_exit_codes(node: ExecuteNode):
+    with pytest.raises(ExecuteError):
+        node.run(["false"])
+    node.run(["false"], valid_exitcodes=[1])
+    node.run(["false"], valid_exitcodes=[])  # accept everything
+
+
+def test_waits_for_slow_command_without_output(node: ExecuteNode):
+    start_time = time.monotonic()
+    node.run(["sleep", "0.5"])
+    assert time.monotonic() - start_time >= 0.5
+
+
+def test_input(node: ExecuteNode):
+    assert node.run(["cat"], inp="test") == ["test"]
+    assert node.run(["cat"]) == []  # should not wait forever
+
+
+def test_shell_pipe_and_working_directory(node: ExecuteNode, tmp_path: Path):
+    assert node.run(["echo", "abc", PIPE, "tr", "a", "A"]) == ["Abc"]
+
+    # both sides of the pipe should use the directory
+    directory = tmp_path / "with space"
+    directory.mkdir()
+    assert node.run(["pwd", PIPE, "cat"], cwd=str(directory)) == [str(directory)]
+    assert node.run(["cat", PIPE, "pwd"], cwd=str(directory)) == [str(directory)]
+
+
+def test_readonly_node_only_runs_readonly_commands():
+    node = ExecuteNode(readonly=True)
+    assert node.run(["echo", "test"], readonly=False) == []
+    assert node.run(["echo", "test"], readonly=True) == ["test"]
+
+
+# ---- pipes between nodes
+
+
+def test_pipe_between_nodes(sending_node: ExecuteNode, receiving_node: ExecuteNode):
+    pipe = sending_node.run(["head", "-c", "500000", "/dev/zero"], pipe=True)
+    assert receiving_node.run(["wc", "-c"], inp=pipe) == ["500000"]
+
+
+def test_pipe_exit_codes(sending_node: ExecuteNode, receiving_node: ExecuteNode):
+    for sending_command, receiving_command in [("false", "true"), ("true", "false"), ("false", "false")]:
+        with pytest.raises(ExecuteError):
+            receiving_node.run([receiving_command], inp=sending_node.run([sending_command], pipe=True))
+
+    receiving_node.run(["true"], inp=sending_node.run(["true"], pipe=True))
+    receiving_node.run(["false"], inp=sending_node.run(["false"], pipe=True, valid_exitcodes=[]), valid_exitcodes=[])
+
+
+def test_pipe_only_returns_stderr_of_receiving_side(sending_node: ExecuteNode, receiving_node: ExecuteNode):
+    pipe = sending_node.run(["sh", "-c", "echo sending error >&2"], pipe=True)
+    assert receiving_node.run(["sh", "-c", "echo receiving error >&2"], inp=pipe,
+                              return_stderr=True) == ([], ["receiving error"])
+
+
+# ---- script()
+
+
+def test_script(node: ExecuteNode):
+    results = []
+    node.script(["echo line1", "echo line2 >&2", "exit 123"], stdout_handler=results.append,
+                stderr_handler=results.append, exit_handler=results.append, valid_exitcodes=[123])
+    assert sorted(results[:2]) == ["line1", "line2"]
+    assert results[2:] == [123]
+
+
+def test_script_pipes(node: ExecuteNode):
+    results = []
+    node.script(["tr e E"], inp=node.script(["echo test1"], pipe=True), stdout_handler=results.append)
+    # mixed with run()
+    node.script(["tr e E"], inp=node.run(["echo", "test2"], pipe=True), stdout_handler=results.append)
+    assert results == ["tEst1", "tEst2"]
