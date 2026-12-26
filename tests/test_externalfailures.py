@@ -237,6 +237,52 @@ test_target1/test_source2/fs2/sub@test-20101111000002
             # print(buf.getvalue())
             # self.assertIn("Aborting resume, its obsolete", buf.getvalue())
 
+    def test_abort_resume_existing_dataset_without_snapshots(self):
+        """Aborting a resume only removes the target dataset if it was created by that transfer. If an existing dataset
+        without snapshots was being overwritten, it still exists after the abort."""
+
+        shelltest("dd if=/dev/urandom of=/test_source1/fs1/data bs=1M count=20")
+        shelltest("zfs create -p test_target1/test_source1/fs1")
+
+        def generate_invalid_resume_token():
+            shelltest("zfs snapshot test_source1/fs1@test-20101110000000")
+            shelltest("zfs send test_source1/fs1@test-20101110000000 | head -c 9000000 | "
+                      "zfs recv -F -s -u test_target1/test_source1/fs1 || true")
+            resume_token = shelltest("zfs get -H -o value receive_resume_token test_target1/test_source1/fs1").strip()
+            self.assertNotEqual(resume_token, "-")
+            shelltest("zfs destroy test_source1/fs1@test-20101110000000")
+
+        # should see that the dataset still exists, and tell the user what to do
+        generate_invalid_resume_token()
+        with OutputIO() as buf_out, OutputIO() as buf_err:
+            with redirect_stdout(buf_out), redirect_stderr(buf_err):
+                with mocktime("20101111000000"):
+                    exit_code = ZfsAutobackup("test test_target1 --no-progress --verbose".split(" ")).run()
+            output = buf_out.getvalue() + buf_err.getvalue()
+
+        print(output)
+        self.assertEqual(exit_code, 1)
+        self.assertIn("Aborting resume, its no longer valid", output)
+        self.assertIn("Use --destroy-incompatible-datasets", output)
+
+        # should abort and overwrite it
+        generate_invalid_resume_token()
+        with mocktime("20101111000001"):
+            self.assertFalse(ZfsAutobackup(
+                "test test_target1 --no-progress --verbose --allow-empty --destroy-incompatible-datasets".split(
+                    " ")).run())
+
+        r = shelltest("zfs list -H -o name -r -t snapshot,filesystem test_target1/test_source1")
+        self.assertMultiLineEqual(r, """
+test_target1/test_source1
+test_target1/test_source1/fs1
+test_target1/test_source1/fs1@test-20101111000000
+test_target1/test_source1/fs1@test-20101111000001
+test_target1/test_source1/fs1/sub
+test_target1/test_source1/fs1/sub@test-20101111000000
+test_target1/test_source1/fs1/sub@test-20101111000001
+""")
+
     def test_missing_common(self):
         with mocktime("20101111000000"):
             self.assertFalse(ZfsAutobackup(

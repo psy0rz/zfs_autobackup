@@ -262,12 +262,18 @@ class ZfsContainer(ZfsDataset):
         self.zfs_node.run(["zfs", "mount", self.name], valid_exitcodes=[0, 1])
 
     def abort_resume(self):
-        """abort current resume state"""
+        """abort current resume state. If this dataset was created by the aborted transfer, zfs removes it."""
         self.debug("Aborting resume")
         self.zfs_node.run(["zfs", "recv", "-A", self.name])
+
+        # with snapshots it always still exists
         if not self.snapshots:
-            #abort of an initial resume
-            self.force_exists=False
+            if self.zfs_node.readonly:
+                # nothing was really aborted, so we can't check it: assume it was created by the aborted transfer
+                self.force_exists = False
+            else:
+                # it still exists if the aborted transfer was overwriting an existing dataset, so check again
+                self.invalidate_cache()
 
 
     def rollback(self):
