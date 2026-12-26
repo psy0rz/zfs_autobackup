@@ -1,8 +1,6 @@
 """Dataset-level replication: sync a selection of source datasets to a target node,
 and thin or destroy target datasets that are missing on the source."""
 
-from collections import deque
-
 from .ThinnerRule import ThinnerRule
 from .ZfsContainer import ZfsContainer
 from .sync_snapshots import sync_snapshots
@@ -139,42 +137,77 @@ def _clone_dependencies(source_datasets):
             yield dataset, origin_snapshot, origin_dataset
 
 
-def _topological_sort_for_clones(logger, source_datasets):
-    """Reorder source_datasets so an origin is processed before any selected clone of it.
-    Datasets whose origin is not in the selection (or who are not clones) are independent
-    and keep their relative order. On a detected cycle (should not happen with valid ZFS)
-    the original list is returned with a warning.
+def _nearest_selected_ancestors(source_datasets):
+    """Build a map dataset -> nearest dataset above it that is also in the selection. (the direct parent
+    might not be selected). Datasets without a selected ancestor are not in the map.
 
-    :type logger: LogConsole
+    :type source_datasets: list[ZfsContainer]
+    :rtype: dict[ZfsContainer, ZfsContainer]
+    """
+
+    selected_datasets = set(source_datasets)
+
+    selected_ancestors = {}
+    for dataset in source_datasets:
+        ancestor = dataset.parent
+        while ancestor is not None and ancestor not in selected_datasets:
+            ancestor = ancestor.parent
+
+        if ancestor is not None:
+            selected_ancestors[dataset] = ancestor
+
+    return selected_ancestors
+
+
+def _sort_parents_and_origins_first(source_datasets):
+    """Reorder source_datasets so that every dataset comes after its parents, and every clone comes after its origin.
+    Other than that, the original order is kept as much as possible.
+
+    Parents have to go first, because otherwise they are created as empty datasets on the target. ZFS can never receive
+    a clone into an existing dataset.
+
+    After a zfs promote or rename its possible that parents and origins are waiting for each other. In that case the
+    parent goes first, and that parent will become a full send instead of a clone.
+
     :type source_datasets: list[ZfsContainer]
     :rtype: list[ZfsContainer]
     """
 
-    # build edge map: for each dataset that is a clone of another selected dataset,
-    # record that dependency so the origin is emitted first.
-    indegree = {dataset: 0 for dataset in source_datasets}
-    children = {dataset: [] for dataset in source_datasets}
-    for clone_dataset, origin_snapshot, origin_dataset in _clone_dependencies(source_datasets):
-        indegree[clone_dataset] += 1
-        children[origin_dataset].append(clone_dataset)
+    selected_ancestors = _nearest_selected_ancestors(source_datasets)
+    clone_origins = {clone_dataset: origin_dataset
+                     for clone_dataset, origin_snapshot, origin_dataset in _clone_dependencies(source_datasets)}
 
-    # Kahn's algorithm: start with datasets that have no in-selection origin
-    queue = deque(dataset for dataset in source_datasets if indegree[dataset] == 0)
-    result = []
-    while queue:
-        dataset = queue.popleft()
-        result.append(dataset)
-        for child in children[dataset]:
-            indegree[child] -= 1
-            if indegree[child] == 0:
-                queue.append(child)
+    sorted_datasets = []
+    done_datasets = {None}  # None: has no selected ancestor or origin to wait for
+    waiting_datasets = source_datasets
+    while waiting_datasets:
 
-    # a cycle means ZFS state is inconsistent; fall back to original order
-    if len(result) != len(source_datasets):
-        logger.warning("Clone topological sort: cycle detected, keeping original dataset order.")
-        return source_datasets
+        still_waiting_datasets = []
+        for dataset in waiting_datasets:
+            if selected_ancestors.get(dataset) in done_datasets and clone_origins.get(dataset) in done_datasets:
+                sorted_datasets.append(dataset)
+                done_datasets.add(dataset)
+            else:
+                still_waiting_datasets.append(dataset)
 
-    return result
+        if len(still_waiting_datasets) == len(waiting_datasets):
+            # some are waiting for each other: follow what they're waiting for until we're going in circles, and let one
+            # that only waits for its origin go ahead. (there always is one, since ancestors alone can never form a circle)
+            dataset = still_waiting_datasets[0]
+            followed_datasets = set()
+            while dataset not in followed_datasets or selected_ancestors.get(dataset) not in done_datasets:
+                followed_datasets.add(dataset)
+                if selected_ancestors.get(dataset) not in done_datasets:
+                    dataset = selected_ancestors[dataset]
+                else:
+                    dataset = clone_origins[dataset]
+
+            dataset.debug("Not waiting for clone origin, because that needs this dataset first.")
+            del clone_origins[dataset]
+
+        waiting_datasets = still_waiting_datasets
+
+    return sorted_datasets
 
 
 def _required_origin_snapshots(source_datasets):
@@ -237,7 +270,7 @@ def sync_datasets(logger, source_node, source_datasets, target_node, bookmark_ta
     """
 
     if not no_clone:
-        source_datasets = _topological_sort_for_clones(logger, source_datasets)
+        source_datasets = _sort_parents_and_origins_first(source_datasets)
         required_origin_snapshots = _required_origin_snapshots(source_datasets)
     else:
         required_origin_snapshots = {}

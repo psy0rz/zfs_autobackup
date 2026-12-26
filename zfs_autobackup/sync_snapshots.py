@@ -24,9 +24,9 @@ def _resolve_clone_origin(source_dataset, target_node, target_path, strip_path, 
         return None
 
     # Reverse-clone topology (after 'zfs promote' of a child): origin lives on a namespace descendant
-    # of this dataset. zfs recv cannot land a clone-creating stream on top of the placeholder that has
-    # to exist for the descendant, so replication can't preserve the relationship.
-    origin_parent_path = source_origin_snap.name.split('@', 1)[0]
+    # of this dataset. This dataset has to be received before its descendants, so the origin can't be on
+    # the target yet and replication can't preserve the relationship.
+    origin_parent_path = source_origin_snap.prefix
     if origin_parent_path == source_dataset.name or origin_parent_path.startswith(source_dataset.name + "/"):
         source_dataset.warning(
             "Cannot replicate as clone: origin '{}' lives on a namespace descendant of this dataset. "
@@ -41,7 +41,7 @@ def _resolve_clone_origin(source_dataset, target_node, target_path, strip_path, 
             "Falling back to full send.".format(source_origin_snap.name, str(e)))
         return None
 
-    target_origin_snap = target_node.get_snapshot(target_origin_parent + '@' + source_origin_snap.suffix)
+    target_origin_snap = target_node.get_snapshot(target_origin_parent + source_origin_snap.typed_suffix)
 
     if not target_origin_snap.exists:
         source_dataset.warning(
@@ -437,6 +437,12 @@ def sync_snapshots(source_dataset, target_dataset, features, show_progress, filt
                                 destroy_incompatible_snapshots=destroy_incompatible_snapshots,
                                 destroy_incompatible_datasets=destroy_incompatible_datasets,
                                 has_common_snapshot=has_common_snapshot, is_resume=resume_token is not None)
+
+    # zfs can only receive a clone as a new dataset, it can never overwrite an existing one. (not even with recv -F)
+    if is_clone_origin and target_dataset.exists and resume_token is None:
+        source_dataset.warning("Cannot replicate as clone: target dataset already exists. Falling back to full send.")
+        source_common_snapshot = None
+        is_clone_origin = False
 
     # now actually transfer the snapshots
     (active_filter_properties, active_set_properties) = _active_properties(source_dataset, filter_properties,
