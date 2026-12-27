@@ -133,31 +133,29 @@ class ZfsCheck(CliBase):
         clone = snapshot.zfs_node.get_container(clone_name)
         clone.destroy()
 
+    # NOTE: these use "yield from", because that also closes the inner generator (and its open file) on python 3.12.3. See
+    # TreeHasher.
     def generate_tree_hashes(self, prepared_target):
 
         tree_hasher = TreeHasher(self.block_hasher)
         self.debug("Hashing tree: {}".format(prepared_target))
-        for i in tree_hasher.generate(prepared_target):
-            yield i
+        yield from tree_hasher.generate(prepared_target)
 
     def generate_tree_compare(self, prepared_target, input_generator=None):
 
         tree_hasher = TreeHasher(self.block_hasher)
         self.debug("Comparing tree: {}".format(prepared_target))
-        for i in tree_hasher.compare(prepared_target, input_generator):
-            yield i
+        yield from tree_hasher.compare(prepared_target, input_generator)
 
     def generate_file_hashes(self, prepared_target):
 
         self.debug("Hashing file: {}".format(prepared_target))
-        for i in self.block_hasher.generate(prepared_target):
-            yield i
+        yield from self.block_hasher.generate(prepared_target)
 
     def generate_file_compare(self, prepared_target, input_generator=None):
 
         self.debug("Comparing file: {}".format(prepared_target))
-        for i in self.block_hasher.compare(prepared_target, input_generator):
-            yield i
+        yield from self.block_hasher.compare(prepared_target, input_generator)
 
     def generate_input(self):
         """parse input lines and yield items to use in compare functions"""
