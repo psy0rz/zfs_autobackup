@@ -20,15 +20,10 @@ python -m zfs_autobackup.ZfsCheck --help
 
 There is no linter or formatter configuration.
 
-There are two test suites. CI runs both:
+### Run the tests
 
-- `regression/`: the new pytest suite. **Write new tests here.**
-- `tests/`: the old unittest suite. All its tests are ported to `regression/`, except `test_verify.py` (see "Not
-  finished"). Do not add tests to it.
-
-### Run the new tests (`regression/`)
-
-Run them from the repository root. They run in parallel. All arguments go to pytest:
+The tests are in `regression/` and use pytest. Run them from the repository root. They run in parallel. All arguments go
+to pytest:
 
 ```sh
 sudo ./regression/run_tests                        # all tests, with coverage (CI uses this script)
@@ -47,47 +42,11 @@ python -m pytest regression/test_thinner.py        # without root and ZFS
   the same time.
 - If a run is killed, the next run removes the pools that stayed behind.
 - `run_tests` can add a key to `/root/.ssh/authorized_keys`. It does not change `~/.ssh/config`.
-- `run_tests_remote` copies the working tree in the same way as `tests/remoteruntest`. See the notes about `rsync` below.
-- If you cannot run the tests, say so. Do not replace ZFS with mocks to make them run.
-
-### Run the old tests (`tests/`)
-
-Run them from the repository root:
-
-```sh
-sudo ./tests/run_tests                               # all tests, with coverage (CI uses this script)
-sudo ./tests/run_tests -k test_incremental_resume    # one test
-sudo ./tests/run_tests_docker -k test_thinner        # the same, in a privileged Alpine container
-python -m unittest tests.test_thinner_parsing tests.test_blockhasher_skip    # the only ones without root and ZFS
-```
-
-### Run the old tests on the remote test machine
-
-Use `tests/remoteruntest` if the local machine has no ZFS (for example macOS). Run it from the repository root:
-
-```sh
-./tests/remoteruntest -k test_destroy    # all tests with "test_destroy" in the name
-./tests/remoteruntest                    # all tests
-```
-
-- The script copies the working tree to `/root/zfs-autobackup` on `root@debian13-zfs` with `rsync --delete`. Then it runs
-  `tests/run_test` there. You do not have to commit first.
+- `run_tests_remote` copies the working tree to `/root/zfs-autobackup` on `root@debian13-zfs` (or on `TEST_HOST`) with
+  `rsync --delete`. Then it runs `run_tests` there. You do not have to commit first.
 - `rsync --delete` removes files that exist only on the remote side. Do not keep work there.
-- The host name and the virtualenv path are at the top of the script. You need SSH access as root to that host.
-- The run stops at the first test that fails. The exit code is not 0 if a test fails.
-- The output is long. Write it to a file and read the end:
-  `./tests/remoteruntest -k test_destroy > /tmp/remoteruntest.log 2>&1; echo $?; tail -90 /tmp/remoteruntest.log`
-- Do not start two runs at the same time. They use the same pools.
-
-### Before you run the old tests
-
-- The tests use **real ZFS** on the ramdisks `/dev/ram0` to `/dev/ram2`. They need Linux, root, the `brd` kernel module
-  and SSH access to localhost.
-- The tests **destroy** the pools `test_source1`, `test_source2` and `test_target1`.
-- `tests/run_tests` appends a `Host *` block to `~/.ssh/config` each time it runs. It can also add a key to
-  `/root/.ssh/authorized_keys`. Use a test machine.
-- `tests/basetest.py` runs `zfs --version` and `setuid(0)` on import. Thus also pure Python tests, such as
-  `test_thinner.py`, fail on a machine without ZFS (for example macOS).
+- The host name and the virtualenv path are at the top of `run_tests_remote`. You need SSH access as root to that host.
+- If you cannot run the tests, say so. Do not replace ZFS with mocks to make them run.
 
 ## Architecture
 
@@ -167,7 +126,7 @@ not matter.
 ### Not finished
 
 `zfs-autoverify` is incomplete: `cli()` always raises an exception, `ZfsAutoverify.py` calls functions that do not exist,
-and `test_verify.py` is skipped. Do not use it as an example.
+and it has no tests. Do not use it as an example.
 
 ## Conventions
 
@@ -194,7 +153,7 @@ Exceptions:
 
 ## Writing tests
 
-New tests go in `regression/`. The `env` fixture gives an empty source pool and an empty target pool:
+Tests go in `regression/`. The `env` fixture gives an empty source pool and an empty target pool:
 
 ```python
 from regression.zfs_test_environment import ZfsTestEnvironment
@@ -230,39 +189,6 @@ def test_incremental(env: ZfsTestEnvironment):
 - Always annotate `env` with its type, so that editors can complete it.
 - The classes are in `regression/zfs_test_environment.py`. Add a helper method there only if more than one test needs it.
   Always import it as `regression.zfs_test_environment`, otherwise Python loads the module two times.
-
-### Old tests
-
-This is the pattern in `tests/`. You need it to change or to port an old test:
-
-```python
-from basetest import *
-
-
-class TestSomething(unittest.TestCase):
-
-    def setUp(self):
-        prepare_zpools()
-        self.longMessage = True
-
-    def test_something(self):
-        with mocktime("20101111000000"):
-            self.assertFalse(ZfsAutobackup(
-                "test test_target1 --no-progress --verbose --allow-empty".split(" ")).run())
-
-        r = shelltest("zfs list -H -o name -r -t snapshot test_target1")
-        self.assertMultiLineEqual(r, """
-test_target1/test_source1/fs1@test-20101111000000
-...
-""")
-```
-
-- Call the program in-process. `run()` returns the exit code, so `assertFalse` means success.
-- Use a new `mocktime()` with a later time for each simulated run.
-- Compare with the full, literal `zfs list` output. This keeps the difference readable when a test fails. `shelltest()`
-  adds the newline at the start.
-- `prepare_zpools()` selects `test_source1/fs1` (with children) and only the children of `test_source2/fs2`.
-  `test_source2/fs3` is not selected.
 
 ## Branches and releases
 

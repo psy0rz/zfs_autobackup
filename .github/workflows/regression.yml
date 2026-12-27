@@ -6,22 +6,6 @@ on: [ "push", "pull_request" ]
 
 
 jobs:
-  ubuntu22:
-    runs-on: ubuntu-22.04
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v3.5.0
-
-      - name: Prepare
-        run: sudo apt update && sudo apt install zfsutils-linux lzop pigz zstd gzip xz-utils lz4 mbuffer && sudo -H pip3 install coverage mock==3.0.5
-
-
-      - name: Regression test
-        run: sudo -E ./tests/run_tests
-
-
-  # the new regression tests, will eventually replace the job above
   ubuntu-pytest:
     strategy:
       fail-fast: false

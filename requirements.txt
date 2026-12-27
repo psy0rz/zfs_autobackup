@@ -1,7 +1,5 @@
 colorama
 coverage
-python-coveralls
-mock
 pytest
 pytest-xdist
 pytest-cov
