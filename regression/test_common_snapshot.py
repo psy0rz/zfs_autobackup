@@ -1,5 +1,9 @@
 """Finding the latest common snapshot, and protecting it: on the source with a bookmark, or with a hold if bookmarks
 can't be used. On the target always with a hold."""
+from __future__ import annotations
+
+import shutil
+
 import pytest
 
 from regression.zfs_test_environment import ZfsTestEnvironment
@@ -27,6 +31,40 @@ def test_pool_without_bookmark_support_uses_hold(env: ZfsTestEnvironment, side_w
 
     assert env.target.snapshots("data") == [0, 1]
     assert env.source.has_hold("data", at=1)
+
+
+def test_failing_bookmark_falls_back_to_hold(env: ZfsTestEnvironment, monkeypatch: pytest.MonkeyPatch):
+    """For example if the user has no permission to make bookmarks. (see zfs allow)"""
+    # the real zfs command, but it refuses to make bookmarks
+    env.shell("mkdir {directory}/bin; install -m 755 /dev/stdin {directory}/bin/zfs <<'END'\n"
+              "#!/bin/sh\n"
+              "[ \"$1\" != bookmark ] || {{ echo 'cannot create bookmark: permission denied' >&2; exit 1; }}\n"
+              "exec {zfs} \"$@\"\n"
+              "END".format(directory=env.directory, zfs=shutil.which("zfs")))
+    env.source.create("data")
+    env.source.snapshot("data", at=0)
+    env.source.snapshot("data", at=1)
+    options = ["--allow-empty", "--keep-source=0"]
+
+    with monkeypatch.context() as without_bookmark_permission:
+        without_bookmark_permission.setenv("PATH", env.directory + "/bin", prepend=":")
+
+        # it shouldn't try it again for every snapshot. (--test can't know that it will fail)
+        output = env.backup(*options, at=2, predictable=False)
+        assert output.count("cannot create bookmark: permission denied") == 1
+        assert env.target.snapshots("data") == [0, 1, 2]
+        assert env.source.snapshots("data") == [2]
+        assert env.source.has_hold("data", at=2)
+
+        env.backup(*options, at=3, predictable=False)
+        assert env.target.snapshots("data") == [0, 1, 2, 3]
+        assert env.source.snapshots("data") == [3]
+        assert env.source.has_hold("data", at=3)
+
+    # bookmarks are used again as soon as its possible
+    env.backup(*options, at=4)
+    assert env.target.snapshots("data") == [0, 1, 2, 3, 4]
+    assert env.source.bookmarks("data") == [4]
 
 
 def test_missing_bookmark_falls_back_to_snapshot(env: ZfsTestEnvironment):

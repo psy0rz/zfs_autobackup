@@ -292,12 +292,18 @@ def _post_transfer_source_cleanup(source_snapshot: ZfsSnapshot, prev_base: ZfsSn
                                   bookmark_tag: str) -> ZfsSnapshot | ZfsBookmark:
     """after source_snapshot was transferred: hold or bookmark it as the new common snapshot, and
     release/destroy the previous one if its obsolete. Returns the source-side point-in-time to use
-    as base for the next incremental send.
+    as base for the next incremental send. (this is source_snapshot itself if it couldn't be bookmarked)
     """
 
+    source_bookmark = None
     if use_bookmarks:
         # bookmark the new common snapshot, so the snapshot itself can be destroyed when obsolete
         source_bookmark = source_snapshot.bookmark(bookmark_tag)
+        if source_bookmark is None:
+            source_snapshot.warning("Can't make a bookmark, so this snapshot is kept as common snapshot instead. "
+                                    "(use --no-bookmarks to never make bookmarks)")
+
+    if source_bookmark is not None:
         if source_snapshot in source_obsoletes:
             source_snapshot.destroy()
 
@@ -461,6 +467,10 @@ def sync_snapshots(source_dataset: ZfsContainer,
         # cleanup on the source and determine the base for the next incremental send
         incremental_base = _post_transfer_source_cleanup(source_snapshot, incremental_base, source_obsoletes,
                                                          holds, use_bookmarks, bookmark_tag)
+
+        # bookmarking failed? then dont try it again for the other snapshots of this dataset
+        if incremental_base == source_snapshot:
+            use_bookmarks = False
 
         # destroy the previous target snapshot if obsolete (usually this is only the common_snapshot,
         # the rest was already destroyed or will not be send)

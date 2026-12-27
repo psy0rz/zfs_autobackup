@@ -230,8 +230,9 @@ class ZfsSnapshot(ZfsPointInTime):
             if not target_snapshot.zfs_node.readonly:
                 target_snapshot.parent.automount()
 
-    def bookmark(self, tag: str) -> ZfsBookmark:
-        """Bookmark this snapshot, and return the bookmark. If the bookmark already exist, it returns it."""
+    def bookmark(self, tag: str) -> ZfsBookmark | None:
+        """Bookmark this snapshot, and return the bookmark. If the bookmark already exist, it returns it. Returns None if
+        zfs refuses to make the bookmark, for example because the user has no permission for it. (see zfs allow)"""
         # NOTE: we use the tag to add the target_path GUID, so that we can have multiple bookmarks for the same snapshot, but for different targets.
         # This is to make sure you can send a backup to two locations, without them interfering with eachothers bookmarks.
 
@@ -249,7 +250,11 @@ class ZfsSnapshot(ZfsPointInTime):
             "zfs", "bookmark", self.name, bookmark_name
         ]
 
-        self.zfs_node.run(cmd=cmd)
+        # NOTE: other exit codes are still an exception, for example 255 if the ssh connection fails.
+        (_, _, exit_code) = cast("tuple[list[str], list[str], int | None]", self.zfs_node.run(
+            cmd=cmd, valid_exitcodes=[0, 1], return_all=True))
+        if exit_code == 1:
+            return None
 
         bookmark = self.zfs_node.get_bookmark(bookmark_name, force_exists=True)
         self.parent.cache_snapshot_bookmark(bookmark)

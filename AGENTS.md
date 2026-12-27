@@ -112,8 +112,8 @@ Then `sync_snapshots()` destroys obsolete snapshots (also with `--no-send`), che
 incompatible target snapshots, and transfers the snapshots one by one, with cleanup after each transfer.
 
 The common snapshot must survive on both sides, or the next incremental send is not possible. On the source, a bookmark
-protects this position. If bookmarks are off or not supported by both pools, a hold on the source snapshot is used. On
-the target, a hold is used.
+protects this position. If bookmarks are off, not supported by both pools, or refused by ZFS (for example no permission),
+a hold on the source snapshot is used. On the target, a hold is used.
 
 ### Names
 
