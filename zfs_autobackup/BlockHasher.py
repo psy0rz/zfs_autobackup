@@ -5,6 +5,37 @@ import os
 from typing import BinaryIO, Callable, Generator, Iterable
 
 
+# supported hash algorithms, with the length of their hexdigest. The length has to be unique, see recognize_hash_name()
+HEXDIGEST_LENGTHS = {
+    "sha1": 40,
+    "xxh64": 16,
+}
+
+
+def get_hash_class(hash_name: str) -> Callable[[], hashlib._Hash]:
+    """Get the class for one of the HEXDIGEST_LENGTHS. Raises an exception if the user has to install a module for it."""
+
+    if hash_name == "xxh64":
+        try:
+            import xxhash
+        except ImportError:
+            raise Exception("Hash algorithm xxh64 needs the Python module xxhash. Install it with your package manager "
+                            "(python3-xxhash or py-xxhash), or with: pip install xxhash")
+        return xxhash.xxh64
+
+    return getattr(hashlib, hash_name)
+
+
+def recognize_hash_name(hexdigest: str) -> str | None:
+    """Determine the hash algorithm by looking at the length of a hexdigest. None if it's unknown."""
+
+    for hash_name, hexdigest_length in HEXDIGEST_LENGTHS.items():
+        if len(hexdigest) == hexdigest_length:
+            return hash_name
+
+    return None
+
+
 class BlockHasher():
     """This class was created to checksum huge files and blockdevices (TB's)
     Instead of one sha1sum of the whole file, it generates sha1susms of chunks of the file.

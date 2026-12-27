@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import argparse
+import itertools
 import time
 from signal import signal, SIGPIPE
 from typing import Any, Generator, Iterable
 
 from . import util
 from .TreeHasher import TreeHasher
-from .BlockHasher import BlockHasher
+from .BlockHasher import BlockHasher, HEXDIGEST_LENGTHS, get_hash_class, recognize_hash_name
 from .ZfsNode import ZfsNode
 from .util import *
 from .CliBase import CliBase
@@ -26,7 +27,8 @@ class ZfsCheck(CliBase):
                             ssh_to=None, ssh_config=None, exclude_snapshot_patterns=None, thinner=None,
                             tag_seperator='__', description="", hold_name=None, snapshot_time_format=None)
 
-        self.block_hasher = BlockHasher(count=self.args.count, bs=self.args.block_size, skip=self.args.skip)
+        self.block_hasher = BlockHasher(count=self.args.count, bs=self.args.block_size, skip=self.args.skip,
+                                        hash_class=get_hash_class(self.args.hash))
 
     def get_parser(self) -> argparse.ArgumentParser:
 
@@ -43,6 +45,11 @@ class ZfsCheck(CliBase):
         group.add_argument('--count', metavar="COUNT", default=int((100 * (1024 ** 2)) / 4096),
                            help="Hash chunks of COUNT blocks. Default %(default)s . (CHUNK size is BYTES * COUNT) ",
                            type=int)  # 100MiB
+
+        group.add_argument('--hash', default="sha1", choices=list(HEXDIGEST_LENGTHS),
+                           help="Hash algorithm to use: %(choices)s. Default %(default)s. xxh64 is faster, but you have to "
+                                "install the Python module xxhash yourself. (--check recognizes the algorithm "
+                                "automatically)")
 
         group.add_argument('--check', '-c', metavar="FILE", default=None, const=True, nargs='?',
                            help="Read hashes from STDIN (or FILE) and compare them")
@@ -62,7 +69,16 @@ class ZfsCheck(CliBase):
             self.error("Please specify TARGET")
             sys.exit(1)
 
+        # is the module for this algorithm installed?
+        try:
+            get_hash_class(args.hash)
+        except Exception as e:
+            self.error(str(e))
+            sys.exit(1)
+
         self.verbose("Target               : {}".format(args.target))
+        if args.check is None:
+            self.verbose("Hash algorithm       : {}".format(args.hash))
         self.verbose("Block size           : {} bytes".format(args.block_size))
         self.verbose("Block count          : {}".format(args.count))
         self.verbose("Effective chunk size : {} bytes".format(args.count * args.block_size))
@@ -191,7 +207,25 @@ class ZfsCheck(CliBase):
 
         self.verbose("Checked {} hashes (skipped {})".format(progress_checked, progress_skipped))
 
-    def print_hashes(self, hash_generator: Iterable[tuple[int, str] | tuple[str, int, str]]) -> int:
+    def use_hash_algorithm_of_input(self, input_generator: Iterable[list[str]]) -> Iterable[list[str]]:
+        """Look at the first hash of the input, and use the same algorithm to compare.
+
+        :return: the complete input, including that first hash
+        """
+
+        input_iterator = iter(input_generator)
+        first_item = next(input_iterator, None)
+        if first_item is None:
+            return []
+
+        hash_name = recognize_hash_name(first_item[-1])
+        if hash_name is not None:
+            self.verbose("Hash algorithm of the input: {}".format(hash_name))
+            self.block_hasher.hash_class = get_hash_class(hash_name)
+
+        return itertools.chain([first_item], input_iterator)
+
+    def print_hashes(self,hash_generator: Iterable[tuple[int, str] | tuple[str, int, str]]) -> int:
         """prints hashes that are yielded by the specified hash_generator"""
 
         last_progress_time = time.time()
@@ -277,7 +311,7 @@ class ZfsCheck(CliBase):
 
             # run as compare
             if self.args.check is not None:
-                input_generator = self.generate_input()
+                input_generator = self.use_hash_algorithm_of_input(self.generate_input())
                 if is_dir:
                     compare_generator = self.generate_tree_compare(prepared_target, input_generator)
                 else:

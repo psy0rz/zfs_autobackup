@@ -141,7 +141,8 @@ not matter.
   `str | None`. Quotes are not necessary there. Other code really runs, so on Python 3.7 it needs quotes
   (`cast("list[str]", ...)`) or the names from `typing` (`CommandPart = Union[str, int]`).
 - If an import is only necessary for a type and would be circular, put it below `if TYPE_CHECKING:`.
-- Do not add runtime dependencies. `colorama` is optional at runtime.
+- Do not add runtime dependencies. `colorama` is optional at runtime. `xxhash` is only necessary for
+  `zfs-check --hash=xxh64`, and the user installs it.
 - Each extra `zfs` command per dataset or snapshot is slow over SSH. `test_scaling.py` counts the commands and fails if
   the number changes too much. Use the cached properties and lists.
 

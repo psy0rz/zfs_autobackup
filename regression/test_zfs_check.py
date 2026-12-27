@@ -86,6 +86,50 @@ def test_directory_with_skip(capsys: pytest.CaptureFixture, tmp_path: Path):
     assert run_zfs_check(capsys, str(directory), "--check=" + str(hashes_path), "--skip=1") == (3, differences[::2])
 
 
+@pytest.mark.parametrize("target_is_directory", [False, True], ids=["file", "directory"])
+def test_xxh64(capsys: pytest.CaptureFixture, tmp_path: Path, target_is_directory: bool):
+    """--check should recognize the algorithm without --hash."""
+    xxhash = pytest.importorskip("xxhash")
+    directory = tmp_path / "directory"
+    directory.mkdir()
+    file_path = directory / "file"
+    file_path.write_bytes(b"correct")
+    target_path = str(directory if target_is_directory else file_path)
+
+    exit_code, hashes = run_zfs_check(capsys, target_path, "--hash=xxh64")
+    expected_hash = xxhash.xxh64(b"correct").hexdigest()
+    assert (exit_code, hashes) == (0, [("file\t" if target_is_directory else "") + "0\t" + expected_hash])
+
+    hashes_path = tmp_path / "hashes"
+    hashes_path.write_text("\n".join(hashes))
+    assert run_zfs_check(capsys, target_path, "--check=" + str(hashes_path)) == (0, [])
+
+    file_path.write_bytes(b"wrong")
+    assert run_zfs_check(capsys, target_path, "--check=" + str(hashes_path)) == (
+        1, ["{}Chunk 0 failed: {} {}".format("file: " if target_is_directory else "", expected_hash,
+                                             xxhash.xxh64(b"wrong").hexdigest())])
+
+
+def test_xxh64_without_module(capsys: pytest.CaptureFixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """It should never silently use another algorithm."""
+    # this makes the import fail, also if it's installed
+    monkeypatch.setitem(sys.modules, "xxhash", None)
+    file_path = tmp_path / "file"
+    file_path.write_bytes(b"correct")
+
+    with pytest.raises(SystemExit) as system_exit:
+        run_zfs_check(capsys, str(file_path), "--hash=xxh64")
+    assert system_exit.value.code == 1
+    assert "pip install xxhash" in capsys.readouterr().err
+
+    hashes_path = tmp_path / "hashes"
+    hashes_path.write_text("0\t0123456789abcdef")
+    assert ZfsCheck([str(file_path), "--check=" + str(hashes_path)], print_arguments=False).run() == 255
+    captured_output = capsys.readouterr()
+    assert captured_output.out == ""
+    assert "pip install xxhash" in captured_output.err
+
+
 # ---- snapshots
 
 

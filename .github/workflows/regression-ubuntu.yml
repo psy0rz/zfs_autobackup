@@ -35,7 +35,7 @@ jobs:
       - name: Install Python modules
         run: |
           sudo python3 -m venv /opt/regression_venv
-          sudo /opt/regression_venv/bin/pip install colorama pytest pytest-xdist pytest-cov coveralls
+          sudo /opt/regression_venv/bin/pip install colorama xxhash pytest pytest-xdist pytest-cov coveralls
 
       - name: Regression test
         run: sudo env "PATH=/opt/regression_venv/bin:$PATH" ./regression/run_tests
