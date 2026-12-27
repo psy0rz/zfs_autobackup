@@ -87,9 +87,9 @@ def test_incompatible_snapshot_that_is_in_use(env: ZfsTestEnvironment, block_des
     env.target.snapshot("data@in_use")
     env.shell(block_destroy_command.format(snapshot=env.target.name("data@in_use"), target_path=env.target.path))
 
-    for test_options in [["--test"], []]:
-        output = env.backup("--allow-empty", "--destroy-incompatible-snapshots", *test_options, at=1, fails=True)
-        assert expected_error in output
+    options = ["--allow-empty", "--destroy-incompatible-snapshots"]
+    assert expected_error in env.backup("--test", *options, at=1, fails=True)
+    env.backup(*options, at=1, fails=True)  # shows the error of zfs itself, which depends on the zfs version
 
     assert env.target.snapshots("data") == [0, "in_use"]
 

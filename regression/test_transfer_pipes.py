@@ -9,8 +9,10 @@ import pytest
 from regression.zfs_test_environment import ZfsTestEnvironment
 from zfs_autobackup.compressors import COMPRESS_CMDS
 
-# over ssh the commands are quoted in another way
-local_and_ssh = pytest.mark.parametrize("ssh_options", [[], ["--ssh-source=localhost", "--ssh-target=localhost"]],
+# Over ssh the commands are quoted in another way.
+# The host names are different, so that source and target don't share one ssh master connection (ControlMaster). With
+# older ssh versions (like 8.9) that one hangs forever, if it has to write to a full pipe that only it can read.
+local_and_ssh = pytest.mark.parametrize("ssh_options", [[], ["--ssh-source=localhost", "--ssh-target=127.0.0.1"]],
                                         ids=["local", "ssh"])
 
 

@@ -469,12 +469,13 @@ class ZfsTestEnvironment:
         __tracebackhide__ = True
 
         state_before = self.describe()
-        test_run = self._run_zfs_autobackup(["--test", *arguments], at)
+        test_run = self._run_zfs_autobackup([*arguments, "--test"], at)
         assert self.describe() == state_before, "--test changed something"
         return test_run
 
     def _run_zfs_autobackup(self, arguments: list[str], at: int) -> BackupRun:
-        all_arguments = [self.backup_name, "--verbose", "--no-progress", "--ssh-config=" + self.ssh_config_path,
+        # older python versions (like 3.10) don't accept options between the backup name and the target path
+        all_arguments = ["--verbose", "--no-progress", "--ssh-config=" + self.ssh_config_path, self.backup_name,
                          *arguments]
         current_time = BASE_TIME + datetime.timedelta(seconds=at)
         output_buffer = io.StringIO()
