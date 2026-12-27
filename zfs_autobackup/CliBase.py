@@ -4,6 +4,7 @@ import argparse
 import os.path
 import sys
 
+from . import version
 from .LogConsole import LogConsole
 
 
@@ -12,7 +13,7 @@ class CliBase(object):
     Overridden in subclasses that add stuff for the specific programs."""
 
     # also used by setup.py
-    VERSION = "4.1-beta1"
+    VERSION = version.VERSION
     HEADER = "{} v{} - (c)2026 E.H.Eefting (edwin@datux.nl)".format(os.path.basename(sys.argv[0]), VERSION)
 
     def __init__(self, argv: list[str], print_arguments: bool = True) -> None:

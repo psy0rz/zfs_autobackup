@@ -36,6 +36,14 @@ jobs:
     #     python2 -m pip install --upgrade pip
     #     pip2 install setuptools wheel twine
 
+    # the tag v4.1-beta1 becomes version 4.1-beta1
+    - name: Set the version from the release tag
+      env:
+        RELEASE_TAG: ${{ github.event.release.tag_name }}
+      run: |
+        echo "VERSION = \"${RELEASE_TAG#v}\"" > zfs_autobackup/version.py
+        cat zfs_autobackup/version.py
+
     - name: Build and publish
       env:
         TWINE_USERNAME: ${{ secrets.TWINE_USERNAME }}

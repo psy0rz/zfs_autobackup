@@ -201,5 +201,7 @@ def test_incremental(env: ZfsTestEnvironment):
 
 - Develop on `master` (version 4.1). The branch `v3.4` is already merged into it. In spite of its name, that branch
   contains 4.0-rc1.
-- The version number is `VERSION` in `zfs_autobackup/CliBase.py`. `setup.py` uses it too.
-- Publishing a GitHub release uploads the package to PyPI (`.github/workflows/python-publish.yml`).
+- Publishing a GitHub release builds the package and uploads it to PyPI (`.github/workflows/python-publish.yml`).
+- The version number comes from the git tag of that release: the tag `v4.1-beta1` becomes version `4.1-beta1`. The
+  workflow writes it to `zfs_autobackup/version.py` before the build. Do not change that file for a release. In the
+  source tree the version is always `0.dev0`.
