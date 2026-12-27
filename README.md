@@ -51,7 +51,7 @@ Install it on one machine only. It reaches the other side over SSH, so it works 
 * Easy migration from other zfs backup systems to zfs-autobackup.
 * Gracefully handles datasets that no longer exist on source.
 * Complete and clean logging.
-* Includes zfs-autoverify and zfs-check to verify your backups.
+* Includes zfs-check to verify your backups.
 * All code is regression tested against actual ZFS environments.
 * Easy installation:
     * Just install zfs-autobackup via pip.

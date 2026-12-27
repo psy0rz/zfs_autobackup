@@ -19,7 +19,6 @@ setuptools.setup(
         'console_scripts':
             [
                 'zfs-autobackup = zfs_autobackup.ZfsAutobackup:cli',
-                'zfs-autoverify = zfs_autobackup.ZfsAutoverify:cli',
                 'zfs-check = zfs_autobackup.ZfsCheck:cli',
             ]
     },

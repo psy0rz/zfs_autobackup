@@ -10,7 +10,7 @@ from .util import datetime_now
 
 
 class ZfsAuto(CliBase):
-    """Common Base class for ZfsAutobackup and ZfsAutoverify ."""
+    """Base class for ZfsAutobackup: backup name, SSH, name formats and selection options."""
 
     def __init__(self, argv: list[str], print_arguments: bool = True) -> None:
 

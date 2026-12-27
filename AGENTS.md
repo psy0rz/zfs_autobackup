@@ -123,11 +123,6 @@ A name can have a tag after the separator `__`. On our bookmarks the tag is the 
 multiple targets do not use each other's bookmarks. Compare names with `tagless_suffix`, not `suffix`, when the tag must
 not matter.
 
-### Not finished
-
-`zfs-autoverify` is incomplete: `cli()` always raises an exception, `ZfsAutoverify.py` calls functions that do not exist,
-and it has no tests. Do not use it as an example.
-
 ## Conventions
 
 - Get the current time only from `util.datetime_now()`. The tests mock it.
