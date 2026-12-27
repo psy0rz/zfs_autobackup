@@ -454,6 +454,11 @@ def sync_snapshots(source_dataset: ZfsContainer,
         # the resume token is only valid for the first transfer
         resume_token = None
 
+        # try to automount it, if its the initial transfer. (also for a clone, although that is an incremental send)
+        # in test mode it doesnt actually exist, so dont try to mount it/read properties.
+        if not has_common_snapshot and not target_dataset.zfs_node.readonly:
+            target_dataset.automount()
+
         # the snapshot we just transferred
         has_common_snapshot = True
 

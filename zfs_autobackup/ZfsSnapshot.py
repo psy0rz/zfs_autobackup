@@ -224,12 +224,6 @@ class ZfsSnapshot(ZfsPointInTime):
                                   set_properties=set_properties, ignore_exit_code=ignore_recv_exit_code,
                                   recv_pipes=recv_pipes, force=force)
 
-        # try to automount it, if its the initial transfer
-        if not prev_snapshot:
-            # in test mode it doesnt actually exist, so dont try to mount it/read properties, and simulate properties.
-            if not target_snapshot.zfs_node.readonly:
-                target_snapshot.parent.automount()
-
     def bookmark(self, tag: str) -> ZfsBookmark | None:
         """Bookmark this snapshot, and return the bookmark. If the bookmark already exist, it returns it. Returns None if
         zfs refuses to make the bookmark, for example because the user has no permission for it. (see zfs allow)"""

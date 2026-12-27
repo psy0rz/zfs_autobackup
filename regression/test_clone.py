@@ -19,6 +19,23 @@ def test_clone_stays_a_clone(env: ZfsTestEnvironment):
     assert env.target.all_snapshots() == {"data": ["base", 0, 1], "clone": [0, 1]}
 
 
+def test_new_clone_is_mounted(env: ZfsTestEnvironment):
+    """The initial transfer of a clone is an incremental from its origin, but it's still a new dataset."""
+    env.source.create("data")
+    env.source.snapshot("data@base")
+    env.source.clone("data@base", "clone")
+
+    env.backup(at=0)
+    assert env.target.origin("clone") == "data@base"
+    assert env.target.property("clone", "mounted") == "yes"
+
+    # only the initial transfer should mount it
+    env.shell("zfs unmount " + env.target.name("clone"))
+    env.backup("--allow-empty", at=1)
+    assert env.target.snapshots("clone") == [0, 1]
+    assert env.target.property("clone", "mounted") == "no"
+
+
 def test_clone_is_processed_before_its_child(env: ZfsTestEnvironment):
     """If the child is received first, an empty parent is created on the target. That would block the clone."""
     env.source.create("data")
