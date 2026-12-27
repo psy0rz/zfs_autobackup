@@ -3,6 +3,15 @@
 [![Tests](https://github.com/psy0rz/zfs_autobackup/workflows/Regression%20tests/badge.svg)](https://github.com/psy0rz/zfs_autobackup/actions?query=workflow%3A%22Regression+tests%22) [![Coverage Status](https://coveralls.io/repos/github/psy0rz/zfs_autobackup/badge.svg)](https://coveralls.io/github/psy0rz/zfs_autobackup)  [![Python Package](https://github.com/psy0rz/zfs_autobackup/workflows/Upload%20Python%20Package/badge.svg)](https://pypi.org/project/zfs-autobackup/)
 [![CodeQL](https://github.com/psy0rz/zfs_autobackup/actions/workflows/codeql-analysis.yml/badge.svg)](https://github.com/psy0rz/zfs_autobackup/actions/workflows/codeql-analysis.yml)
 
+Regression tests on real ZFS:
+
+[![Ubuntu 22.04](https://img.shields.io/github/check-runs/psy0rz/zfs_autobackup/master?nameFilter=pytest%20ubuntu-22.04&label=Ubuntu%2022.04)](https://github.com/psy0rz/zfs_autobackup/actions/workflows/regression.yml?query=branch%3Amaster)
+[![Ubuntu 24.04](https://img.shields.io/github/check-runs/psy0rz/zfs_autobackup/master?nameFilter=pytest%20ubuntu-24.04&label=Ubuntu%2024.04)](https://github.com/psy0rz/zfs_autobackup/actions/workflows/regression.yml?query=branch%3Amaster)
+[![Ubuntu 26.04](https://img.shields.io/github/check-runs/psy0rz/zfs_autobackup/master?nameFilter=pytest%20ubuntu-26.04&label=Ubuntu%2026.04)](https://github.com/psy0rz/zfs_autobackup/actions/workflows/regression.yml?query=branch%3Amaster)
+[![Debian 12](https://img.shields.io/github/check-runs/psy0rz/zfs_autobackup/master?nameFilter=pytest%20debian-12&label=Debian%2012)](https://github.com/psy0rz/zfs_autobackup/actions/workflows/regression.yml?query=branch%3Amaster)
+[![FreeBSD 14.5](https://img.shields.io/github/check-runs/psy0rz/zfs_autobackup/master?nameFilter=pytest%20freebsd-14.5&label=FreeBSD%2014.5)](https://github.com/psy0rz/zfs_autobackup/actions/workflows/regression.yml?query=branch%3Amaster)
+[![FreeBSD 15.2](https://img.shields.io/github/check-runs/psy0rz/zfs_autobackup/master?nameFilter=pytest%20freebsd-15.2&label=FreeBSD%2015.2)](https://github.com/psy0rz/zfs_autobackup/actions/workflows/regression.yml?query=branch%3Amaster)
+
 ## Introduction
 
 ZFS-autobackup tries to be the most reliable and easiest to use tool, while having all the features.

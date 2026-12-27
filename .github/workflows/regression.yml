@@ -5,6 +5,7 @@ on: [ "push", "pull_request" ]
 
 
 
+# NOTE: the badges in README.md use the exact names of these jobs. Change them there too.
 jobs:
   ubuntu-pytest:
     strategy:
