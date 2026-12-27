@@ -59,6 +59,14 @@ def test_buffer(env: ZfsTestEnvironment, ssh_options: list[str]):
     assert env.target.snapshots("data") == [0]
 
 
+def test_no_progress(env: ZfsTestEnvironment):
+    """Without progress, zfs send shouldn't be asked for it."""
+    env.source.create("data")
+    # all the tests use --no-progress by default
+    assert " -v -P " not in env.backup("--debug", at=0)
+    assert " -v -P " in env.backup("--debug", "--allow-empty", "--progress", at=1)
+
+
 def test_rate_limit_and_progress(env: ZfsTestEnvironment):
     env.source.create("data")
     env.source.write("data", megabytes=5)

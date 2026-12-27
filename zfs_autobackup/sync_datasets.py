@@ -282,7 +282,7 @@ def sync_datasets(logger: LogConsole,
                 use_bookmarks = False
 
             # sync the snapshots of this dataset
-            sync_snapshots(source_dataset, target_dataset, show_progress=True,
+            sync_snapshots(source_dataset, target_dataset, show_progress=logger.show_progress,
                            features=common_features, filter_properties=filter_properties,
                            set_properties=set_properties,
                            ignore_recv_exit_code=ignore_transfer_errors,
