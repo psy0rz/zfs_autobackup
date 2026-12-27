@@ -23,6 +23,9 @@ class LogConsole:
         self.show_verbose = show_verbose
         self.show_progress=True
 
+        # Normally a broken pipe raises an exception, to stop the program. Set this during a cleanup that has to continue.
+        self.ignore_broken_pipe = False
+
         self._progress_uncleared = False
 
         self.colorama = color and _COLORAMA_AVAILABLE
@@ -31,39 +34,44 @@ class LogConsole:
         self._current=None
         self._total=None
 
+    def _write(self, txt, stream, end="\n"):
+        try:
+            print(txt, end=end, file=stream)
+            stream.flush()
+        except BrokenPipeError:
+            if not self.ignore_broken_pipe:
+                raise
+
     def error(self, txt):
         self.clear_progress()
         if self.colorama:
-            print(colorama.Fore.RED + colorama.Style.BRIGHT + "! " + txt + colorama.Style.RESET_ALL, file=sys.stderr)
+            self._write(colorama.Fore.RED + colorama.Style.BRIGHT + "! " + txt + colorama.Style.RESET_ALL, sys.stderr)
         else:
-            print("! " + txt, file=sys.stderr)
-        sys.stderr.flush()
+            self._write("! " + txt, sys.stderr)
 
     def warning(self, txt):
         self.clear_progress()
         if self.colorama:
-            print(colorama.Fore.YELLOW + colorama.Style.NORMAL + "  NOTE: " + txt + colorama.Style.RESET_ALL)
+            self._write(colorama.Fore.YELLOW + colorama.Style.NORMAL + "  NOTE: " + txt + colorama.Style.RESET_ALL,
+                        sys.stdout)
         else:
-            print("  NOTE: " + txt)
-        sys.stdout.flush()
+            self._write("  NOTE: " + txt, sys.stdout)
 
     def verbose(self, txt):
         if self.show_verbose:
             self.clear_progress()
             if self.colorama:
-                print(colorama.Style.NORMAL + "  " + txt + colorama.Style.RESET_ALL)
+                self._write(colorama.Style.NORMAL + "  " + txt + colorama.Style.RESET_ALL, sys.stdout)
             else:
-                print("  " + txt)
-            sys.stdout.flush()
+                self._write("  " + txt, sys.stdout)
 
     def debug(self, txt):
         if self.show_debug:
             self.clear_progress()
             if self.colorama:
-                print(colorama.Fore.GREEN + "# " + txt + colorama.Style.RESET_ALL)
+                self._write(colorama.Fore.GREEN + "# " + txt + colorama.Style.RESET_ALL, sys.stdout)
             else:
-                print("# " + txt)
-            sys.stdout.flush()
+                self._write("# " + txt, sys.stdout)
 
     def progress(self, txt, current=None, total=None, failed=None):
         if not self.show_progress:
@@ -90,18 +98,15 @@ class LogConsole:
             else:
                 line=f">>> [{self._current}/{self._total}] {txt}"
 
-        print(line+"\r", end='', file=sys.stderr)
-
-        sys.stderr.flush()
+        self._write(line, sys.stderr, end="\r")
 
     def clear_progress(self):
         if not self.show_progress:
             return
 
         if self._progress_uncleared:
-            if self.colorama:
-                print(colorama.ansi.clear_line(), end='', file=sys.stderr)
-            else:
-                print(self._CLEAR_LINE, end='', file=sys.stderr)
             self._progress_uncleared = False
-            sys.stderr.flush()
+            if self.colorama:
+                self._write(colorama.ansi.clear_line(), sys.stderr, end="")
+            else:
+                self._write(self._CLEAR_LINE, sys.stderr, end="")

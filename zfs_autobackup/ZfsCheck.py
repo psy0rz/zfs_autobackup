@@ -85,9 +85,12 @@ class ZfsCheck(CliBase):
         :type snapshot: ZfsSnapshot
         """
         mnt = "/tmp/" + tmp_name()
-        snapshot.unmount(mnt)
-        self.debug("Cleaning up temporary mount point")
-        self.node.run(["rmdir", mnt], hide_errors=True, valid_exitcodes=[])
+        try:
+            snapshot.unmount(mnt)
+        finally:
+            # also if it was never mounted, because we were interrupted before that
+            self.debug("Cleaning up temporary mount point")
+            self.node.run(["rmdir", mnt], hide_errors=True, valid_exitcodes=[])
 
     # NOTE: https://www.google.com/search?q=Mount+Path+Limit+freebsd
     # Freebsd has limitations regarding path length, so we have to clone it so the part stays sort
@@ -303,8 +306,8 @@ class ZfsCheck(CliBase):
             return 255
 
         finally:
-            # important to call check_output so that cleanup still functions in case of a broken pipe:
-            # util.check_output()
+            # the pipe can also break during the cleanup, and that shouldn't stop it
+            self.log.ignore_broken_pipe = True
 
             # close generators, to make sure files are not in use anymore when cleaning up
             if hash_generator is not None:

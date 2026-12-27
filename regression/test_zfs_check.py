@@ -1,8 +1,10 @@
 """zfs-check: generate and compare hashes of files, directories and snapshots."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -10,7 +12,9 @@ from pathlib import Path
 import pytest
 
 from regression.zfs_test_environment import ZfsTestEnvironment
+from zfs_autobackup.ExecuteNode import ExecuteError
 from zfs_autobackup.ZfsCheck import ZfsCheck
+from zfs_autobackup.util import tmp_name
 
 VOLUME_MEGABYTES = 200
 CHUNK_BYTES = 100 * 1024 * 1024  # default of zfs-check
@@ -150,3 +154,37 @@ def test_broken_pipe_unmounts_filesystem_snapshot(env: ZfsTestEnvironment, files
 def test_broken_pipe_destroys_volume_clone(env: ZfsTestEnvironment, volume_snapshot: str):
     run_with_broken_pipe(volume_snapshot)
     assert env.source.datasets() == ["volume"]
+
+
+class BreakingStdout(io.StringIO):
+    """Fails one time, after a number of lines. After that it accepts everything again, like sigpipe_handler() does."""
+
+    def __init__(self, line_count_before_break: int | None = None) -> None:
+        super().__init__()
+        self.line_count_before_break = line_count_before_break
+        self.is_broken = False
+
+    def flush(self) -> None:
+        if not self.is_broken and self.getvalue().count("\n") == self.line_count_before_break:
+            self.is_broken = True
+            raise BrokenPipeError()
+
+
+def test_broken_pipe_at_every_line(env: ZfsTestEnvironment, filesystem_snapshot: str, monkeypatch: pytest.MonkeyPatch):
+    """It should always clean up, also if the pipe breaks while it is preparing or cleaning up."""
+    arguments = [filesystem_snapshot, "--debug"]
+
+    complete_stdout = BreakingStdout()
+    monkeypatch.setattr(sys, "stdout", complete_stdout)
+    assert ZfsCheck(arguments, print_arguments=False).run() == 0
+
+    for line_number, line in enumerate(complete_stdout.getvalue().splitlines(), start=1):
+        breaking_stdout = BreakingStdout(line_count_before_break=line_number)
+        monkeypatch.setattr(sys, "stdout", breaking_stdout)
+        # with --debug it shows most errors as an exception
+        with contextlib.suppress(BrokenPipeError, ExecuteError):
+            ZfsCheck(arguments, print_arguments=False).run()
+
+        assert breaking_stdout.is_broken
+        assert mounted_snapshots(env) == [], "Still mounted after a broken pipe at: " + line
+        assert not os.path.exists("/tmp/" + tmp_name()), "Directory still exists after a broken pipe at: " + line
