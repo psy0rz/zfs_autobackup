@@ -9,7 +9,7 @@ from typing import Iterator
 import pytest
 
 from regression.zfs_test_environment import ZfsTestEnvironment, write_ssh_config
-from zfs_autobackup.ExecuteNode import ExecuteError
+from zfs_autobackup.ExecuteNode import SshError
 from zfs_autobackup.LogStub import LogStub
 from zfs_autobackup.Thinner import Thinner
 from zfs_autobackup.ZfsNode import ZfsNode
@@ -69,9 +69,9 @@ def test_ssh_failure_is_not_an_unsupported_option(tmp_path: Path):
     write_ssh_config(ssh_config_path, "Port 1")  # nothing listens there, so ssh fails
     node = create_node(ssh_to="localhost", ssh_config=ssh_config_path)
 
-    with pytest.raises(ExecuteError, match="SSH failed"):
+    with pytest.raises(SshError):
         node.valid_command(["zfs", "recv", "-s", "nonexisting"])
 
     for _ in range(2):  # the failure should not be cached as a result
-        with pytest.raises(ExecuteError, match="SSH failed"):
+        with pytest.raises(SshError):
             print(node.supported_recv_options)

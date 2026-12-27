@@ -25,6 +25,13 @@ class ExecuteError(Exception):
     pass
 
 
+class SshError(Exception):
+    """Ssh itself failed, so we don't know if the command was executed.
+
+    This is not an ExecuteError on purpose: code that expects that a command can fail should not hide this.
+    """
+
+
 class ExecuteNode(LogStub):
     """an endpoint to execute local or remote commands via ssh"""
 
@@ -111,6 +118,10 @@ class ExecuteNode(LogStub):
         Either uses a local shell (sh -c) or remote shell (ssh) to execute the command.
         Therefore the command can have stuff like actual pipes in it, if you dont want to use pipe=True to pipe stuff.
 
+        Exit code 255 of a remote command raises a SshError, also if all exit codes are accepted. (except with pipe=True)
+        Its not allowed in valid_exitcodes. If the command itself can also return 255, then use a PIPE to cat to hide its
+        exit code.
+
         :param cmd: the actual command, should be a list, where the first item is the command
                     and the rest are parameters. use ExecuteNode.PIPE to add an unescaped |
                     (if you want to use system piping instead of python piping)
@@ -134,9 +145,11 @@ class ExecuteNode(LogStub):
 
         # stderr parser
         error_lines: list[Any] = []
-        returned_exit_code = None
+        last_error_line = ""
 
         def stderr_handler(line: str) -> None:
+            nonlocal last_error_line
+            last_error_line = line.rstrip()
             if tab_split:
                 error_lines.append(line.rstrip().split('\t'))
             else:
@@ -146,10 +159,18 @@ class ExecuteNode(LogStub):
         # exit code hanlder
         if valid_exitcodes is None:
             valid_exitcodes = [0]
+        elif 255 in valid_exitcodes:
+            # also for local commands, otherwise we only notice the mistake when somebody uses ssh
+            raise ValueError("Exit code 255 can't be valid, because ssh uses it if the connection fails.")
 
         def exit_handler(exit_code: int) -> bool:
             if self.debug_output:
                 self.debug("EXIT   > {}".format(exit_code))
+
+            # NOTE: on the sending side of a pipe, ssh also returns 255 if the receiving side stops early. So we can't
+            # blame ssh in that case, and its handled as a normal error.
+            if exit_code == 255 and not self.is_local() and not pipe:
+                raise SshError("SSH failed for {}: {}".format(self.ssh_to, last_error_line))
 
             if (valid_exitcodes != []) and (exit_code not in valid_exitcodes):
                 self.error("Command \"{}\" returned exit code {} (valid codes: {})".format(cmd_item, exit_code,

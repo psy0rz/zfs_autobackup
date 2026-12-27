@@ -119,20 +119,13 @@ class ZfsNode(ExecuteNode):
     def valid_command(self, cmd: list[str]) -> bool:
         """test if a specified zfs options are valid exit code. use this to determine support options"""
 
+        # NOTE: dont catch SshError here. Reporting the option as unsupported would silently drop it for the rest of the
+        # run, for example zfs recv -s, after which an interrupted transfer cant be resumed and everything it received
+        # is lost.
         try:
-            (_, error_lines, exit_code) = cast("tuple[list[str], list[str], int | None]", self.run(
-                cmd, hide_errors=True, valid_exitcodes=[0, 1, 255], return_all=True))
+            self.run(cmd, hide_errors=True, valid_exitcodes=[0, 1])
         except ExecuteError:
             return False
-
-        if exit_code == 255:
-            if self.is_local():
-                return False
-
-            # ssh exits with 255 when the connection fails: the command never ran, so we dont know if the option
-            # is supported. Reporting it as unsupported would silently drop it for the rest of the run, for example
-            # zfs recv -s, after which an interrupted transfer cant be resumed and everything it received is lost.
-            raise (ExecuteError("SSH failed while testing for supported options: {}".format("; ".join(error_lines))))
 
         return True
 
@@ -382,8 +375,9 @@ class ZfsNode(ExecuteNode):
         """
         # use zfs send -n option to determine this
         # NOTE: on smartos stderr, on linux stdout
+        # NOTE: zfs returns 255 for an invalid token, just like ssh does if it fails. The cat hides the exit code of zfs.
         (stdout, stderr) = cast("tuple[list[str], list[str]]", self.run(
-            ["zfs", "send", "-t", target_resume_token, "-n", "-v"], valid_exitcodes=[0, 255],
+            ["zfs", "send", "-t", target_resume_token, "-n", "-v", self.PIPE, "cat"],
             readonly=True, return_stderr=True))
         if stdout:
             lines = stdout

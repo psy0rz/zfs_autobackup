@@ -83,6 +83,10 @@ All commands go through `ExecuteNode.run()`, as a list of arguments. It does the
 `ExecuteNode.PIPE` for a shell pipe. `pipe=True` returns a `CmdPipe` that you can give to another `run()` as `inp`, also
 on a different node. This is how `zfs send` connects to `zfs recv`.
 
+If SSH fails (exit code 255 on a remote node), `run()` raises `SshError`. Do not handle this as a normal result of the
+command: we do not know if the command was executed. The sending side of a pipe gives a normal `ExecuteError`, because its
+SSH also returns 255 if the receiving side stops early.
+
 The `readonly` argument controls `--test`:
 
 - Set `readonly=True` for a command that changes nothing. Otherwise `--test` skips it and you get empty output.
