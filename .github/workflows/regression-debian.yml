@@ -1,5 +1,5 @@
 # NOTE: this name is the text of the badge in README.md. Keep it the same as the release below.
-name: Tests on Debian 12
+name: Debian 12
 
 
 on: [ "push", "pull_request" ]

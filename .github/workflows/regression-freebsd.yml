@@ -1,5 +1,5 @@
 # NOTE: this name is the text of the badge in README.md. Keep it the same as the versions in the matrix.
-name: Tests on FreeBSD 14.5, 15.2
+name: FreeBSD 14.5, 15.2
 
 
 on: [ "push", "pull_request" ]

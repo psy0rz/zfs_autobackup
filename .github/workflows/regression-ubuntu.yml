@@ -1,5 +1,5 @@
 # NOTE: this name is the text of the badge in README.md. Keep it the same as the versions in the matrix.
-name: Tests on Ubuntu 22.04, 24.04, 26.04
+name: Ubuntu 22.04, 24.04, 26.04
 
 
 on: [ "push", "pull_request" ]
