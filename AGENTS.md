@@ -199,7 +199,7 @@ def test_incremental(env: ZfsTestEnvironment):
 
 ## Branches and releases
 
-- Develop on `master` (version 4.0). The branch `v3.4` is already merged into it. In spite of its name, that branch
+- Develop on `master` (version 4.1). The branch `v3.4` is already merged into it. In spite of its name, that branch
   contains 4.0-rc1.
 - The version number is `VERSION` in `zfs_autobackup/CliBase.py`. `setup.py` uses it too.
 - Publishing a GitHub release uploads the package to PyPI (`.github/workflows/python-publish.yml`).
