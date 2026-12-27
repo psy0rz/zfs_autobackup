@@ -260,36 +260,22 @@ class ZfsNode(ExecuteNode):
     def consistent_snapshot(self, datasets: list[ZfsContainer], snapshot_name: str, min_changed_bytes: int,
                             pre_snapshot_cmds: list[str] = [], post_snapshot_cmds: list[str] = [],
                             set_snapshot_properties: list[str] = []) -> None:
-        """create a consistent (atomic) snapshot of specified datasets, per pool."""
+        """create a consistent (atomic) snapshot of specified datasets, per pool. Reuses the snapshots of a pool if they
+        already exist, for example because a previous run to a different target made them."""
 
-        pools: dict[str, list[ZfsSnapshot]] = {}
-        already_existing_snapshots: list[ZfsSnapshot] = []
-
-        # collect snapshots that we want to make, per pool
-        # self.debug(datasets)
+        datasets_per_pool: dict[str, list[ZfsContainer]] = {}
         for dataset in datasets:
-            if not dataset.is_changed_ours(min_changed_bytes):
-                dataset.verbose("No changes since {}".format(dataset.our_snapshots[-1].suffix))
-                continue
+            datasets_per_pool.setdefault(self.get_pool(dataset).name, []).append(dataset)
 
-            # force_exist, since we're making it
-            snapshot = self.get_snapshot(dataset.name + "@" + snapshot_name, force_exists=True)
+        # check all the pools before we change anything
+        datasets_to_snapshot_per_pool: dict[str, list[ZfsContainer]] = {}
+        for (pool_name, pool_datasets) in datasets_per_pool.items():
+            datasets_to_snapshot = self._find_datasets_to_snapshot(pool_datasets, snapshot_name, min_changed_bytes)
+            if datasets_to_snapshot:
+                datasets_to_snapshot_per_pool[pool_name] = datasets_to_snapshot
 
-            if self.readonly:
-                if snapshot in dataset.snapshots:
-                    already_existing_snapshots.append(snapshot)
-                snapshot.simulate_properties()
-
-            pool = dataset.split_path()[0]
-            if pool not in pools:
-                pools[pool] = []
-
-            pools[pool].append(snapshot)
-
-            dataset.cache_snapshot_bookmark(snapshot, force=self.readonly)
-
-        if not pools:
-            self.verbose("No changes anywhere: not creating snapshots.")
+        if not datasets_to_snapshot_per_pool:
+            self.verbose("No snapshots to create.")
             return
 
         try:
@@ -297,21 +283,9 @@ class ZfsNode(ExecuteNode):
                 self.verbose("Running pre-snapshot-cmd")
                 self.run(cmd=shlex.split(cmd), readonly=False)
 
-            # create consistent snapshot per pool
-            for (pool_name, snapshots) in pools.items():
-                cmd = ["zfs", "snapshot"]
-                for snapshot_property in set_snapshot_properties:
-                    cmd += ['-o', snapshot_property]
-
-                cmd.extend(map(lambda snapshot_: snapshot_.name, snapshots))
-
+            for (pool_name, datasets_to_snapshot) in datasets_to_snapshot_per_pool.items():
                 self.verbose("Creating snapshots {} in pool {}".format(snapshot_name, pool_name))
-                self.run(cmd, readonly=False)
-
-                # nothing was really created in test mode, so show the error that zfs would have given
-                for snapshot in snapshots:
-                    if snapshot in already_existing_snapshots:
-                        raise ExecuteError("Cannot create snapshot {}: it already exists".format(snapshot))
+                self._create_atomic_snapshot(datasets_to_snapshot, snapshot_name, set_snapshot_properties)
 
         finally:
             for cmd in post_snapshot_cmds:
@@ -320,6 +294,54 @@ class ZfsNode(ExecuteNode):
                     self.run(cmd=shlex.split(cmd), readonly=False)
                 except Exception as e:
                     pass
+
+    def _find_datasets_to_snapshot(self, pool_datasets: list[ZfsContainer], snapshot_name: str,
+                                   min_changed_bytes: int) -> list[ZfsContainer]:
+        """Returns the changed datasets that don't have this snapshot yet. Raises an exception if there are any, while the
+        pool already has snapshots with the same time.
+
+        :param pool_datasets: all the selected datasets of one pool
+        """
+        tagless_snapshot_name = snapshot_name.split(self.tag_seperator)[0]
+        same_time_snapshots: list[ZfsSnapshot] = []
+        datasets_to_snapshot: list[ZfsContainer] = []
+
+        #find any snapshots already existing for this time, and figure out new snapshots we should create
+        for dataset in pool_datasets:
+            same_time_snapshot = dataset.find_snapshot(tagless_snapshot_name)
+            if same_time_snapshot is not None:
+                same_time_snapshots.append(same_time_snapshot)
+                if same_time_snapshot.suffix == snapshot_name:
+                    dataset.verbose("Reusing existing snapshot {}".format(snapshot_name))
+                    continue
+
+            if dataset.is_changed_ours(min_changed_bytes):
+                datasets_to_snapshot.append(dataset)
+            else:
+                dataset.verbose("No changes since {}".format(dataset.our_snapshots[-1].suffix))
+
+        #if we both want to make new snapshots, and there are already snapshots for this time, refuse
+        if same_time_snapshots and datasets_to_snapshot:
+            raise Exception("Cannot create snapshot {}@{}: {} already has the same time. Try again later.".format(
+                datasets_to_snapshot[0], snapshot_name, same_time_snapshots[0]))
+
+        return datasets_to_snapshot
+
+    def _create_atomic_snapshot(self, pool_datasets: list[ZfsContainer], snapshot_name: str,
+                                set_snapshot_properties: list[str]) -> None:
+        """Snapshot all these datasets in one zfs command. They have to be in the same pool."""
+        cmd = ["zfs", "snapshot"]
+        for snapshot_property in set_snapshot_properties:
+            cmd += ["-o", snapshot_property]
+        cmd += [dataset.name + "@" + snapshot_name for dataset in pool_datasets]
+        self.run(cmd, readonly=False)
+
+        #cache all created snapshots
+        for dataset in pool_datasets:
+            snapshot = self.get_snapshot(dataset.name + "@" + snapshot_name, force_exists=True)
+            if self.readonly:
+                snapshot.simulate_properties()
+            dataset.cache_snapshot_bookmark(snapshot)
 
     def selected_datasets(self, property_name: str, exclude_paths: list[str], exclude_unchanged: int
                           ) -> tuple[list[ZfsContainer], list[ZfsContainer]]:

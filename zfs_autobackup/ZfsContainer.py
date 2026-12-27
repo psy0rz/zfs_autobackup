@@ -347,13 +347,10 @@ class ZfsContainer(ZfsDataset):
             self._snapshots_bookmarks=[]
             self.simulate_properties()
 
-    def cache_snapshot_bookmark(self, snapshot: ZfsSnapshot | ZfsBookmark, force: bool = False) -> None:
-        """Update our snapshot and bookmark cache (if we have any). Use force if you want to force the caching, potentially triggering a zfs list"""
+    def cache_snapshot_bookmark(self, snapshot: ZfsSnapshot | ZfsBookmark) -> None:
+        """Update our snapshot and bookmark cache (if we have any)."""
 
-        if force:
-            self.snapshots_bookmarks.append(snapshot)
-
-        elif self._snapshots_bookmarks is not None:
+        if self._snapshots_bookmarks is not None:
             self._snapshots_bookmarks.append(snapshot)
 
     @property
