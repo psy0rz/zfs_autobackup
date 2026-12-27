@@ -32,6 +32,23 @@ def test_custom_pipes(env: ZfsTestEnvironment, ssh_options: list[str]):
         assert os.path.getsize(pipe_output_path) > 1024 * 1024
 
 
+@local_and_ssh
+def test_custom_pipes_that_make_their_own_connection(env: ZfsTestEnvironment, ssh_options: list[str]):
+    """Like netcat: the custom send pipe has no output, so it only works if all the other commands are before it."""
+    env.source.create("data")
+    env.source.write("data")
+    connection_path = os.path.join(env.directory, "connection")
+    os.mkfifo(connection_path)
+
+    output = env.backup("--send-pipe=dd status=none bs=64k of=" + connection_path,
+                        "--recv-pipe=dd status=none bs=64k if=" + connection_path,
+                        "--compress=gzip", "--buffer=2M", "--rate=100M", "--debug", *ssh_options, at=0)
+
+    assert "| gzip -3 | mbuffer -q -s128k -m2M -R100M | dd status=none bs=64k of=" in output
+    assert "{} | zcat | mbuffer -q -s128k -m2M | zfs recv".format(connection_path) in output
+    assert env.target.snapshots("data") == [0]
+
+
 @pytest.mark.parametrize("compressor", COMPRESS_CMDS)
 def test_compress(env: ZfsTestEnvironment, compressor: str):
     env.source.create("data")

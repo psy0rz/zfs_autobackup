@@ -194,12 +194,6 @@ class ZfsAutobackup(ZfsAuto):
             _mbuffer = True
             _cs = self.args.buffer_chunk_size
 
-        # custom pipes
-        for send_pipe in self.args.send_pipe:
-            ret.append(ExecuteNode.PIPE)
-            ret.extend(send_pipe.split(" "))
-            logger("zfs send custom pipe   : {}".format(send_pipe))
-
         # compression
         if self.args.compress != None:
             ret.append(ExecuteNode.PIPE)
@@ -219,11 +213,24 @@ class ZfsAutobackup(ZfsAuto):
                 cmd.append("-R{}".format(self.args.rate))
             ret.extend(cmd)
 
+        # custom pipes. These have to be last: a command like netcat sends the data to the target itself, so the commands
+        # after it get no data.
+        for send_pipe in self.args.send_pipe:
+            ret.append(ExecuteNode.PIPE)
+            ret.extend(send_pipe.split(" "))
+            logger("zfs send custom pipe   : {}".format(send_pipe))
+
         return ret
 
     def get_recv_pipes(self, logger: Callable[[str], None]) -> list[CommandPart]:
 
         ret: list[CommandPart] = []
+
+        # custom pipes. These have to be first, since the custom send pipes are last.
+        for recv_pipe in self.args.recv_pipe:
+            ret.extend(recv_pipe.split(" "))
+            ret.append(ExecuteNode.PIPE)
+            logger("zfs recv custom pipe   : {}".format(recv_pipe))
 
         # decompression
         if self.args.compress != None:
@@ -231,12 +238,6 @@ class ZfsAutobackup(ZfsAuto):
             ret.extend(cmd)
             ret.append(ExecuteNode.PIPE)
             logger("zfs recv decompression : {}".format(" ".join(cmd)))
-
-        # custom pipes
-        for recv_pipe in self.args.recv_pipe:
-            ret.extend(recv_pipe.split(" "))
-            ret.append(ExecuteNode.PIPE)
-            logger("zfs recv custom pipe   : {}".format(recv_pipe))
 
         # IO buffer
         if self.args.buffer or self.args.buffer_chunk_size:
