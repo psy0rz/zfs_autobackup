@@ -122,6 +122,24 @@ def test_disable_bookmarks_later(env: ZfsTestEnvironment):
     assert env.target.snapshots("data") == [0, 1, 2]
 
 
+@pytest.mark.parametrize("destroy_source_snapshot", [False, True], ids=["snapshot_and_bookmark", "only_bookmark"])
+def test_bookmark_of_other_snapshot_is_replaced(env: ZfsTestEnvironment, destroy_source_snapshot: bool):
+    """A snapshot that isn't ours should be cleaned up in the same way, if it was the common snapshot."""
+    env.source.create("data")
+    env.source.snapshot("data@other")
+    env.backup("--no-snapshot", "--other-snapshots", at=0)
+    assert env.source.bookmarks("data") == ["other"]
+    assert env.target.property("data@other", "userrefs") == "1"
+    if destroy_source_snapshot:
+        env.source.destroy("data@other")
+
+    env.backup(at=1)
+
+    assert env.target.snapshots("data") == ["other", 1]
+    assert env.source.bookmarks("data") == [1]
+    assert env.target.property("data@other", "userrefs") == "0"
+
+
 def test_every_target_has_its_own_bookmark(env: ZfsTestEnvironment):
     env.source.create("data")
     first_target = env.create_target("first")
@@ -152,6 +170,33 @@ def test_hold_moves_to_the_latest_snapshot(env: ZfsTestEnvironment):
     for pool in (env.source, env.target):
         assert not pool.has_hold("data", at=0)
         assert pool.has_hold("data", at=1)
+
+
+def test_enable_bookmarks_later(env: ZfsTestEnvironment):
+    """The old hold on the source should be released. For example after an upgrade from 3.x, that only used holds."""
+    env.source.create("data")
+    env.backup("--no-bookmarks", at=0)
+    assert env.source.has_hold("data", at=0)
+
+    env.backup("--allow-empty", at=1)
+
+    assert env.source.snapshots("data") == [0, 1]
+    assert not env.source.has_hold("data", at=0)
+    assert env.source.bookmarks("data") == [1]
+
+
+def test_new_clone_keeps_the_hold_on_its_origin(env: ZfsTestEnvironment):
+    """The origin is also the common snapshot of its own dataset."""
+    env.source.create("data")
+    env.backup("--no-bookmarks", at=0)
+    env.source.clone("data@" + env.snapshot_suffix(0), "clone")
+
+    # only the clone gets a new snapshot, since data has no changes
+    env.backup("--no-bookmarks", at=1)
+
+    assert env.target.all_snapshots() == {"data": [0], "clone": [1]}
+    assert env.source.has_hold("data", at=0)
+    assert env.source.has_hold("clone", at=1)
 
 
 def test_no_holds(env: ZfsTestEnvironment):

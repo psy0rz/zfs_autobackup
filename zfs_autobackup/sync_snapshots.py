@@ -313,19 +313,19 @@ def _post_transfer_source_cleanup(source_snapshot: ZfsSnapshot, prev_base: ZfsSn
                 source_snapshot.zfs_node.tag_seperator + bookmark_tag):
             prev_base.destroy()
 
-        return source_bookmark
-
-    # not using bookmarks: hold the new common snapshot instead
-    if holds:
+    elif holds:
+        # not using bookmarks: hold the new common snapshot instead
         source_snapshot.hold()
 
-    # release hold and cleanup the previous common snapshot if its obsolete
-    if isinstance(prev_base, ZfsSnapshot):
+    # release hold and cleanup the previous common snapshot if its obsolete. (also if we use bookmarks now: the hold can
+    # be from a run without bookmarks, or from an older version)
+    # A clone origin belongs to another dataset, that can still need its hold.
+    if isinstance(prev_base, ZfsSnapshot) and prev_base.prefix == source_snapshot.prefix:
         prev_base.release()
         if prev_base in source_obsoletes:
             prev_base.destroy()
 
-    return source_snapshot
+    return source_snapshot if source_bookmark is None else source_bookmark
 
 
 def sync_snapshots(source_dataset: ZfsContainer,
