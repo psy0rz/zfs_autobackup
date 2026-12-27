@@ -1,9 +1,15 @@
 # from util import activate_volume_snapshot, create_mountpoints, cleanup_mountpoint
+from __future__ import annotations
+
+import argparse
 from signal import signal, SIGPIPE
+
 from .util import output_redir, sigpipe_handler
 
 from .ZfsAuto import ZfsAuto
+from .ZfsContainer import ZfsContainer
 from .ZfsNode import ZfsNode
+from .ZfsSnapshot import ZfsSnapshot
 import sys
 
 
@@ -67,7 +73,8 @@ import sys
 #         raise Exception("Dataset verify failed, see above list for differences")
 
 
-def verify_filesystem(source_snapshot, source_mnt, target_snapshot, target_mnt, method):
+def verify_filesystem(source_snapshot: ZfsSnapshot, source_mnt: str, target_snapshot: ZfsSnapshot, target_mnt: str,
+                      method: str) -> None:
     """Compare the contents of two zfs filesystem snapshots """
 
     try:
@@ -114,7 +121,8 @@ def verify_filesystem(source_snapshot, source_mnt, target_snapshot, target_mnt, 
 #     clone=snapshot.zfs_node.get_dataset(clone_name)
 #     clone.destroy(deferred=True, verbose=False)
 
-def verify_volume(source_dataset, source_snapshot, target_dataset, target_snapshot):
+def verify_volume(source_dataset: ZfsContainer, source_snapshot: ZfsSnapshot, target_dataset: ZfsContainer,
+                  target_snapshot: ZfsSnapshot) -> None:
     """compare the contents of two zfs volume snapshots"""
 
     # try:
@@ -141,12 +149,12 @@ def verify_volume(source_dataset, source_snapshot, target_dataset, target_snapsh
 class ZfsAutoverify(ZfsAuto):
     """The zfs-autoverify class, default agruments and stuff come from ZfsAuto"""
 
-    def __init__(self, argv, print_arguments=True):
+    def __init__(self, argv: list[str], print_arguments: bool = True) -> None:
 
         # NOTE: common options and parameters are in ZfsAuto
         super(ZfsAutoverify, self).__init__(argv, print_arguments)
 
-    def parse_args(self, argv):
+    def parse_args(self, argv: list[str]) -> argparse.Namespace:
         """do extra checks on common args"""
 
         args = super(ZfsAutoverify, self).parse_args(argv)
@@ -157,7 +165,7 @@ class ZfsAutoverify(ZfsAuto):
 
         return args
 
-    def get_parser(self):
+    def get_parser(self) -> argparse.ArgumentParser:
         """extend common parser with  extra stuff needed for zfs-autobackup"""
 
         parser = super(ZfsAutoverify, self).get_parser()
@@ -168,7 +176,8 @@ class ZfsAutoverify(ZfsAuto):
 
         return parser
 
-    def verify_datasets(self, source_mnt, source_datasets, target_node, target_mnt):
+    def verify_datasets(self, source_mnt: str, source_datasets: list[ZfsContainer], target_node: ZfsNode,
+                        target_mnt: str) -> int:
 
         fail_count = 0
         count = 0
@@ -216,7 +225,7 @@ class ZfsAutoverify(ZfsAuto):
 
         return fail_count
 
-    def run(self):
+    def run(self) -> int:
 
         source_node = None
         source_mnt = None
@@ -299,7 +308,7 @@ class ZfsAutoverify(ZfsAuto):
                 cleanup_mountpoint(target_node, target_mnt)
 
 
-def cli():
+def cli() -> None:
     import sys
 
     raise (Exception("This program is incomplete, dont use it yet."))

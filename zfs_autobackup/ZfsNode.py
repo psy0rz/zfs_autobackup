@@ -1,11 +1,15 @@
-# python 2 compatibility
-from __future__ import print_function
+from __future__ import annotations
+
 import re
 import shlex
 
 import time
+from typing import Pattern, cast
 
+from .CliBase import CliBase
 from .ExecuteNode import ExecuteNode
+from .LogConsole import LogConsole
+from .Thinner import Thinner
 from .ZfsContainer import ZfsContainer
 from .ZfsPool import ZfsPool
 from .ZfsDataset import ZfsDataset
@@ -23,10 +27,12 @@ class ZfsNode(ExecuteNode):
     #              readonly=False,
     #              description="",
     #              debug_output=False, thinner=None, exclude_snapshot_patterns=None, tag_seperator='~'):
-    def __init__(self, logger, utc, snapshot_time_format, hold_name, ssh_config, ssh_to,
-                 readonly,
-                 description,
-                 debug_output, thinner, exclude_snapshot_patterns, tag_seperator):
+    def __init__(self, logger: CliBase | LogConsole, utc: bool, snapshot_time_format: str | None,
+                 hold_name: str | None, ssh_config: str | None, ssh_to: str | None,
+                 readonly: bool,
+                 description: str,
+                 debug_output: bool, thinner: Thinner | None,
+                 exclude_snapshot_patterns: list[Pattern[str]] | None, tag_seperator: str) -> None:
 
         self.utc = utc
         self.snapshot_time_format = snapshot_time_format
@@ -37,8 +43,8 @@ class ZfsNode(ExecuteNode):
 
         self.logger = logger
 
-        self._supported_send_options = None
-        self._supported_recv_options = None
+        self._supported_send_options: list[str] | None = None
+        self._supported_recv_options: list[str] | None = None
 
         self.exclude_snapshot_patterns = exclude_snapshot_patterns
 
@@ -61,21 +67,19 @@ class ZfsNode(ExecuteNode):
         self._thinner = thinner
 
         # list of ZfsPools
-        self._pools = {}  # type: dict[str, ZfsPool]
-        self._datasets = {}  # type: dict[str, ZfsContainer | ZfsBookmark | ZfsSnapshot]
+        self._pools: dict[str, ZfsPool] = {}
+        self._datasets: dict[str, ZfsContainer | ZfsBookmark | ZfsSnapshot] = {}
 
         self._progress_total_bytes = 0
         self._progress_start_time = time.time()
 
         ExecuteNode.__init__(self, ssh_config=ssh_config, ssh_to=ssh_to, readonly=readonly, debug_output=debug_output)
 
-    def thin_list(self, snapshots, keep_snapshots):
+    def thin_list(self, snapshots: list[ZfsSnapshot], keep_snapshots: list[ZfsSnapshot]
+                  ) -> tuple[list[ZfsSnapshot], list[ZfsSnapshot]]:
         """Returns a list of snapshots to keep and remove, according to current time and thinner settings.
 
         :return: ( keeps, removes )
-        :type snapshots: list[ZfsSnapshot]
-        :type keep_snapshots: list[ZfsSnapshot]
-        :rtype: ( list[ZfsSnapshot], list[ZfsSnapshot] )
         """
         # NOTE: if thinning is disabled with --no-thinning, self._thinner will be none.
         if self._thinner is not None:
@@ -86,7 +90,7 @@ class ZfsNode(ExecuteNode):
             return (snapshots, [])
 
     @property
-    def supported_send_options(self):
+    def supported_send_options(self) -> list[str]:
         """list of supported options, for optimizing sends"""
         # not every zfs implementation supports them all
 
@@ -99,7 +103,7 @@ class ZfsNode(ExecuteNode):
         return self._supported_send_options
 
     @property
-    def supported_recv_options(self):
+    def supported_recv_options(self) -> list[str]:
         """list of supported options"""
         # not every zfs implementation supports them all
 
@@ -112,12 +116,12 @@ class ZfsNode(ExecuteNode):
 
         return self._supported_recv_options
 
-    def valid_command(self, cmd):
+    def valid_command(self, cmd: list[str]) -> bool:
         """test if a specified zfs options are valid exit code. use this to determine support options"""
 
         try:
-            (_, error_lines, exit_code) = self.run(cmd, hide_errors=True, valid_exitcodes=[0, 1, 255],
-                                                   return_all=True)
+            (_, error_lines, exit_code) = cast("tuple[list[str], list[str], int | None]", self.run(
+                cmd, hide_errors=True, valid_exitcodes=[0, 1, 255], return_all=True))
         except ExecuteError:
             return False
 
@@ -132,7 +136,7 @@ class ZfsNode(ExecuteNode):
 
         return True
 
-    def get_pool(self, dataset):
+    def get_pool(self, dataset: ZfsDataset) -> ZfsPool:
         """get a ZfsPool() object from dataset. stores objects internally to enable caching"""
 
         if not isinstance(dataset, ZfsDataset):
@@ -142,11 +146,9 @@ class ZfsNode(ExecuteNode):
 
         return self._pools.setdefault(zpool_name, ZfsPool(self, zpool_name))
 
-    def get_dataset(self, name, force_exists=None):
-        """get a ZfsDataset() object from name. stores objects internally to enable caching
-        :type name: str
-        :rtype: ZfsContainer | ZfsBookmark | ZfsSnapshot
-        """
+    def get_dataset(self, name: str, force_exists: bool | None = None
+                    ) -> ZfsContainer | ZfsBookmark | ZfsSnapshot:
+        """get a ZfsDataset() object from name. stores objects internally to enable caching"""
 
         if name in self._datasets:
             return self._datasets[name]
@@ -163,38 +165,27 @@ class ZfsNode(ExecuteNode):
 
         return self._datasets[name]
 
-    def get_container(self, name, force_exists=None):
-        """get a ZfsContainer from name, asserting the name contains no @ or #.
-        :type name: str
-        :rtype: ZfsContainer
-        """
+    def get_container(self, name: str, force_exists: bool | None = None) -> ZfsContainer:
+        """get a ZfsContainer from name, asserting the name contains no @ or #."""
         dataset = self.get_dataset(name, force_exists=force_exists)
         assert isinstance(dataset, ZfsContainer)
         return dataset
 
-    def get_snapshot(self, name, force_exists=None):
-        """get a ZfsSnapshot from name, asserting the name contains @.
-        :type name: str
-        :rtype: ZfsSnapshot
-        """
+    def get_snapshot(self, name: str, force_exists: bool | None = None) -> ZfsSnapshot:
+        """get a ZfsSnapshot from name, asserting the name contains @."""
         dataset = self.get_dataset(name, force_exists=force_exists)
         assert isinstance(dataset, ZfsSnapshot)
         return dataset
 
-    def get_bookmark(self, name, force_exists=None):
-        """get a ZfsBookmark from name, asserting the name contains #.
-        :type name: str
-        :rtype: ZfsBookmark
-        """
+    def get_bookmark(self, name: str, force_exists: bool | None = None) -> ZfsBookmark:
+        """get a ZfsBookmark from name, asserting the name contains #."""
         dataset = self.get_dataset(name, force_exists=force_exists)
         assert isinstance(dataset, ZfsBookmark)
         return dataset
 
-    def get_datasets(self, names, force_exists=None):
-        """get a list of ZfsDataset() object from names. stores objects internally to enable caching
-        :rtype: list[ZfsContainer | ZfsBookmark | ZfsSnapshot]
-
-        """
+    def get_datasets(self, names: list[str], force_exists: bool | None = None
+                     ) -> list[ZfsContainer | ZfsBookmark | ZfsSnapshot]:
+        """get a list of ZfsDataset() object from names. stores objects internally to enable caching"""
 
         ret = []
         for name in names:
@@ -207,7 +198,7 @@ class ZfsNode(ExecuteNode):
     #     self._progress_total_bytes = 0
     #     self._progress_start_time = time.time()
 
-    def parse_zfs_progress(self, line, hide_errors, prefix):
+    def parse_zfs_progress(self, line: str, hide_errors: bool, prefix: str) -> None:
         """try to parse progress output of zfs recv -Pv, and don't show it as error to the user """
 
         # is it progress output?
@@ -258,30 +249,28 @@ class ZfsNode(ExecuteNode):
     # def _parse_stderr_pipe(self, line, hide_errors):
     #     self.parse_zfs_progress(line, hide_errors, "STDERR|> ")
 
-    def _parse_stderr(self, line, hide_errors):
+    def _parse_stderr(self, line: str, hide_errors: bool) -> None:
         self.parse_zfs_progress(line, hide_errors, "STDERR > ")
 
-    def verbose(self, txt):
+    def verbose(self, txt: str) -> None:
         self.logger.verbose("{} {}".format(self.description, txt))
 
-    def error(self, txt):
+    def error(self, txt: str) -> None:
         self.logger.error("{} {}".format(self.description, txt))
 
-    def warning(self, txt):
+    def warning(self, txt: str) -> None:
         self.logger.warning("{} {}".format(self.description, txt))
 
-    def debug(self, txt):
+    def debug(self, txt: str) -> None:
         self.logger.debug("{} {}".format(self.description, txt))
 
-    def consistent_snapshot(self, datasets, snapshot_name, min_changed_bytes, pre_snapshot_cmds=[],
-                            post_snapshot_cmds=[], set_snapshot_properties=[]):
-        """create a consistent (atomic) snapshot of specified datasets, per pool.
-        Args:
-            :type datasets: list[ZfsContainer]
-        """
+    def consistent_snapshot(self, datasets: list[ZfsContainer], snapshot_name: str, min_changed_bytes: int,
+                            pre_snapshot_cmds: list[str] = [], post_snapshot_cmds: list[str] = [],
+                            set_snapshot_properties: list[str] = []) -> None:
+        """create a consistent (atomic) snapshot of specified datasets, per pool."""
 
-        pools = {} # type: dict[str, list[ZfsSnapshot]]
-        already_existing_snapshots = []  # type: list[ZfsSnapshot]
+        pools: dict[str, list[ZfsSnapshot]] = {}
+        already_existing_snapshots: list[ZfsSnapshot] = []
 
         # collect snapshots that we want to make, per pool
         # self.debug(datasets)
@@ -339,7 +328,8 @@ class ZfsNode(ExecuteNode):
                 except Exception as e:
                     pass
 
-    def selected_datasets(self, property_name, exclude_paths, exclude_unchanged):
+    def selected_datasets(self, property_name: str, exclude_paths: list[str], exclude_unchanged: int
+                          ) -> tuple[list[ZfsContainer], list[ZfsContainer]]:
         """determine filesystems that should be backed up by looking at the special autobackup-property, systemwide
 
            returns: ( list of selected ZfsContainer, list of excluded ZfsContainer)
@@ -348,17 +338,17 @@ class ZfsNode(ExecuteNode):
         self.debug("Getting selected datasets")
 
         # get all source filesystems that have the backup property
-        lines = self.run(tab_split=True, readonly=True, cmd=[
+        lines = cast("list[list[str]]", self.run(tab_split=True, readonly=True, cmd=[
             "zfs", "get", "-t", "volume,filesystem", "-o", "name,value,source", "-H",
             property_name
-        ])
+        ]))
 
         # The returnlist of selected ZfsContainer's:
         selected_filesystems = []
         excluded_filesystems = []
 
         # list of sources, used to resolve inherited sources
-        sources = {}
+        sources: dict[str, str] = {}
 
         for line in lines:
             (name, value, raw_source) = line
@@ -386,18 +376,15 @@ class ZfsNode(ExecuteNode):
 
         return (selected_filesystems, excluded_filesystems)
 
-    def get_resume_snapshot(self, target_resume_token):
+    def get_resume_snapshot(self, target_resume_token: str) -> ZfsSnapshot | None:
         """returns snapshot that will be resumed by this resume token (run this
         on source node with target-token)
-
-        Args:
-            :type target_resume_token: str
-            :rtype: ZfsSnapshot|None
         """
         # use zfs send -n option to determine this
         # NOTE: on smartos stderr, on linux stdout
-        (stdout, stderr) = self.run(["zfs", "send", "-t", target_resume_token, "-n", "-v"], valid_exitcodes=[0, 255],
-                                    readonly=True, return_stderr=True)
+        (stdout, stderr) = cast("tuple[list[str], list[str]]", self.run(
+            ["zfs", "send", "-t", target_resume_token, "-n", "-v"], valid_exitcodes=[0, 255],
+            readonly=True, return_stderr=True))
         if stdout:
             lines = stdout
         else:

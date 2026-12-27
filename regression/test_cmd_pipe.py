@@ -9,7 +9,8 @@ from zfs_autobackup.CmdPipe import CmdItem, CmdPipe
 class RecordedItem(CmdItem):
     """A command that records its results."""
 
-    def __init__(self, *command: str, handle_stdout: bool = False, readonly: bool = False, valid_exit_code: int = 0):
+    def __init__(self, *command: str, handle_stdout: bool = False, readonly: bool = False,
+                 valid_exit_code: int = 0) -> None:
         """
         :param handle_stdout: record stdout, instead of sending it to the next command in the pipe
         """

@@ -4,7 +4,11 @@
 # from http://www.gnu.org/licenses/gpl-3.0.html on 2014-11-17.  A copy should also be available in this
 # project's Git repository at https://github.com/jimsalterjrs/sanoid/blob/master/LICENSE.
 
-COMPRESS_CMDS = {
+from __future__ import annotations
+
+from typing import Any, KeysView
+
+COMPRESS_CMDS: dict[str, dict[str, Any]] = {
     'gzip': {
         'cmd': 'gzip',
         'args': ['-3'],
@@ -62,17 +66,17 @@ COMPRESS_CMDS = {
 }
 
 
-def compress_cmd(compressor):
+def compress_cmd(compressor: str) -> list[str]:
     ret = [COMPRESS_CMDS[compressor]['cmd']]
     ret.extend(COMPRESS_CMDS[compressor]['args'])
     return ret
 
 
-def decompress_cmd(compressor):
+def decompress_cmd(compressor: str) -> list[str]:
     ret = [COMPRESS_CMDS[compressor]['dcmd']]
     ret.extend(COMPRESS_CMDS[compressor]['dargs'])
     return ret
 
 
-def choices():
+def choices() -> KeysView[str]:
     return COMPRESS_CMDS.keys()

@@ -12,9 +12,12 @@
 # without doing any actual pipe stuff. (because you dont HAVE to send data into the next item.)
 
 
+from __future__ import annotations
+
 import subprocess
 import os
 import select
+from typing import IO, Callable
 
 try:
     from shlex import quote as cmd_quote
@@ -25,13 +28,15 @@ except ImportError:
 class CmdItem:
     """one command item, to be added to a CmdPipe"""
 
-    def __init__(self, cmd, readonly=False, stderr_handler=None, exit_handler=None, stdout_handler=None, shell=False):
+    def __init__(self, cmd: list[str], readonly: bool = False,
+                 stderr_handler: Callable[[str], None] | None = None,
+                 exit_handler: Callable[[int], bool] | None = None,
+                 stdout_handler: Callable[[str], None] | None = None,
+                 shell: bool = False) -> None:
         """create item. caller has to make sure cmd is properly escaped when using shell.
 
         If stdout_handler is None, it will connect the stdout to the stdin of the next item in the pipe, like
         and actual system pipe. (no python overhead)
-
-        :type cmd: list of str
         """
 
         self.cmd = cmd
@@ -40,10 +45,10 @@ class CmdItem:
         self.stdout_handler = stdout_handler
         self.exit_handler = exit_handler
         self.shell = shell
-        self.process = None
-        self.next = None  # next item in pipe, set by CmdPipe
+        self.process: subprocess.Popen[bytes] | None = None
+        self.next: CmdItem | None = None  # next item in pipe, set by CmdPipe
 
-    def __str__(self):
+    def __str__(self) -> str:
         """return copy-pastable version of command."""
         if self.shell:
             # its already copy pastable for a shell:
@@ -52,7 +57,7 @@ class CmdItem:
             # make it copy-pastable, will make a mess of quotes sometimes, but is correct
             return " ".join(map(cmd_quote, self.cmd))
 
-    def create(self, stdin):
+    def create(self, stdin: int | IO[bytes]) -> None:
         """actually create the subprocess (called by CmdPipe)"""
 
         # make sure the command gets all the data in utf8 format:
@@ -68,29 +73,27 @@ class CmdItem:
 class CmdPipe:
     """a pipe of one or more commands. also takes care of utf-8 encoding/decoding and line based parsing"""
 
-    def __init__(self, readonly=False, inp=None):
+    def __init__(self, readonly: bool = False, inp: str | None = None) -> None:
         """
         :param inp: input string for stdin
         :param readonly: Only execute if entire pipe consist of readonly commands
         """
         # list of commands + error handlers to execute
-        self.items = []
+        self.items: list[CmdItem] = []
 
         self.inp = inp
         self.readonly = readonly
         self._should_execute = True
 
-    def add(self, cmd_item):
-        """adds a CmdItem to pipe.
-        :type cmd_item: CmdItem
-        """
+    def add(self, cmd_item: CmdItem) -> None:
+        """adds a CmdItem to pipe."""
 
         self.items.append(cmd_item)
 
         if not cmd_item.readonly and self.readonly:
             self._should_execute = False
 
-    def __str__(self):
+    def __str__(self) -> str:
         """transform whole pipe into oneliner for debugging and testing. this should generate a copy-pastable string for in a console """
 
         ret = ""
@@ -101,10 +104,10 @@ class CmdPipe:
 
         return ret
 
-    def should_execute(self):
+    def should_execute(self) -> bool:
         return self._should_execute
 
-    def execute(self):
+    def execute(self) -> bool:
         """run the pipe. returns True all exit handlers returned true. (otherwise it will be False/None depending on exit handlers returncode) """
 
         if not self._should_execute:
@@ -130,7 +133,7 @@ class CmdPipe:
 
         return success
 
-    def __process_outputs(self, selectors):
+    def __process_outputs(self, selectors: list[IO[bytes]]) -> None:
         """watch all output selectors and call handlers"""
 
         while True:
@@ -166,13 +169,13 @@ class CmdPipe:
             if eof_count == len(selectors) and done_count == len(self.items):
                 break
 
-    def __create(self):
+    def __create(self) -> list[IO[bytes]]:
         """create actual processes, do piping and return selectors."""
 
-        selectors = []
-        next_stdin = subprocess.PIPE  # means we write input via python instead of an actual system pipe
+        selectors: list[IO[bytes]] = []
+        next_stdin: int | IO[bytes] = subprocess.PIPE  # means we write input via python instead of an actual system pipe
         first = True
-        prev_item = None
+        prev_item: CmdItem | None = None
 
         for item in self.items:
 

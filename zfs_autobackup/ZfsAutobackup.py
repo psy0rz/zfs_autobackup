@@ -1,10 +1,14 @@
+from __future__ import annotations
+
 import argparse
 from signal import signal, SIGPIPE
+from typing import Callable
 
 from . import compressors
-from .ExecuteNode import ExecuteNode
+from .ExecuteNode import CommandPart, ExecuteNode
 from .Thinner import Thinner
 from .ZfsAuto import ZfsAuto
+from .ZfsContainer import ZfsContainer
 from .ZfsNode import ZfsNode
 from .sync_datasets import sync_datasets
 from .util import sigpipe_handler, datetime_now
@@ -13,12 +17,12 @@ from .util import sigpipe_handler, datetime_now
 class ZfsAutobackup(ZfsAuto):
     """The main zfs-autobackup class. Start here, at run() :)"""
 
-    def __init__(self, argv, print_arguments=True):
+    def __init__(self, argv: list[str], print_arguments: bool = True) -> None:
 
         # NOTE: common options and parameters are in ZfsAuto
         super(ZfsAutobackup, self).__init__(argv, print_arguments)
 
-    def parse_args(self, argv):
+    def parse_args(self, argv: list[str]) -> argparse.Namespace:
         """do extra checks on common args"""
 
         args = super(ZfsAutobackup, self).parse_args(argv)
@@ -63,7 +67,7 @@ class ZfsAutobackup(ZfsAuto):
 
         return args
 
-    def get_parser(self):
+    def get_parser(self) -> argparse.ArgumentParser:
         """extend common parser with  extra stuff needed for zfs-autobackup"""
 
         parser = super(ZfsAutobackup, self).get_parser()
@@ -169,10 +173,10 @@ class ZfsAutobackup(ZfsAuto):
 
         return parser
 
-    def get_send_pipes(self, logger):
+    def get_send_pipes(self, logger: Callable[[str], None]) -> list[CommandPart]:
         """determine the zfs send pipe"""
 
-        ret = []
+        ret: list[CommandPart] = []
         _mbuffer = False
         _buffer = "16M"
         _cs = "128k"
@@ -217,9 +221,9 @@ class ZfsAutobackup(ZfsAuto):
 
         return ret
 
-    def get_recv_pipes(self, logger):
+    def get_recv_pipes(self, logger: Callable[[str], None]) -> list[CommandPart]:
 
-        ret = []
+        ret: list[CommandPart] = []
 
         # decompression
         if self.args.compress != None:
@@ -251,11 +255,12 @@ class ZfsAutobackup(ZfsAuto):
 
         return ret
 
-    def check_target_names(self, source_node, source_datasets, target_node):
+    def check_target_names(self, source_node: ZfsNode, source_datasets: list[ZfsContainer],
+                           target_node: ZfsNode) -> None:
         """check all target names for collesions etc due to strip-options"""
 
         self.debug("Checking target names:")
-        target_datasets = {}
+        target_datasets: dict[str, ZfsContainer] = {}
         for source_dataset in source_datasets:
 
             target_name = source_dataset.map_to_target_path(self.args.target_path, self.args.strip_path)
@@ -270,14 +275,14 @@ class ZfsAutobackup(ZfsAuto):
 
             target_datasets[target_name] = source_dataset
 
-    def thin_source(self, source_datasets):
+    def thin_source(self, source_datasets: list[ZfsContainer]) -> None:
 
         self.set_title("Thinning source")
 
         for source_dataset in source_datasets:
             source_dataset.thin(skip_holds=True)
 
-    def filter_properties_list(self):
+    def filter_properties_list(self) -> list[str]:
 
         if self.args.filter_properties:
             filter_properties = self.args.filter_properties.split(",")
@@ -289,7 +294,7 @@ class ZfsAutobackup(ZfsAuto):
 
         return filter_properties
 
-    def set_properties_list(self):
+    def set_properties_list(self) -> list[str]:
 
         if self.args.set_properties:
             set_properties = self.args.set_properties.split(",")
@@ -301,7 +306,7 @@ class ZfsAutobackup(ZfsAuto):
 
         return set_properties
 
-    def set_snapshot_properties_list(self):
+    def set_snapshot_properties_list(self) -> list[str]:
 
         if self.args.set_snapshot_properties:
             set_snapshot_properties = self.args.set_snapshot_properties.split(",")
@@ -310,7 +315,7 @@ class ZfsAutobackup(ZfsAuto):
 
         return set_snapshot_properties
 
-    def run(self):
+    def run(self) -> int:
 
         try:
 
@@ -459,7 +464,7 @@ class ZfsAutobackup(ZfsAuto):
             return 255
 
 
-def cli():
+def cli() -> None:
     import sys
 
     signal(SIGPIPE, sigpipe_handler)

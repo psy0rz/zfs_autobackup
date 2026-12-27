@@ -133,8 +133,14 @@ and it has no tests. Do not use it as an example.
 - Get the current time only from `util.datetime_now()`. The tests mock it.
 - Support Linux, FreeBSD and SmartOS, and different ZFS versions. Detect support for an option
   (`supported_send_options`, pool `features`) instead of assuming it.
-- Support old Python versions. `setup.py` says 3.2, but the f-strings in the code already need 3.6. Put newer type
-  syntax in docstrings, comments or strings, as the existing code does (`cast("list[str]", ...)`).
+- Support Python 3.7 and later (see `python_requires` in `setup.py`).
+- Annotate all arguments and return values, also `-> None`. (`test_...()` functions do not need a return type.) Do not
+  put types in docstrings or comments. Describe an argument with `:param name:` in the docstring, if its name is not
+  clear enough.
+- Start each file with `from __future__ import annotations` and use the new syntax in annotations: `list[str]`,
+  `str | None`. Quotes are not necessary there. Other code really runs, so on Python 3.7 it needs quotes
+  (`cast("list[str]", ...)`) or the names from `typing` (`CommandPart = Union[str, int]`).
+- If an import is only necessary for a type and would be circular, put it below `if TYPE_CHECKING:`.
 - Do not add runtime dependencies. `colorama` is optional at runtime.
 - Each extra `zfs` command per dataset or snapshot is slow over SSH. `test_scaling.py` counts the commands and fails if
   the number changes too much. Use the cached properties and lists.

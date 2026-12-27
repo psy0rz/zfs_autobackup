@@ -1,15 +1,22 @@
+from __future__ import annotations
+
 import sys
 
 from .ZfsDataset import ZfsDataset
 from datetime import datetime
 import time
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .ZfsContainer import ZfsContainer
+    from .ZfsNode import ZfsNode
 
 
 class ZfsPointInTime(ZfsDataset):
     """contains stuff that is common to snapshots and bookmarks"""
 
 
-    def __init__(self, zfs_node, name, force_exists=None):
+    def __init__(self, zfs_node: ZfsNode, name: str, force_exists: bool | None = None) -> None:
 
 
         if type(self) is ZfsPointInTime:
@@ -21,32 +28,27 @@ class ZfsPointInTime(ZfsDataset):
 
     #implemented in subclass
     @property
-    def suffix(self):
+    def suffix(self) -> str:
         return ""
 
     #implemented in subclass
     @property
-    def prefix(self):
+    def prefix(self) -> str:
         return ""
 
 
     @property
-    def parent(self):
-        """get parent dataset
-
-        :rtype: ZfsContainer
-        """
+    def parent(self) -> ZfsContainer:
+        """get parent dataset"""
         return self.zfs_node.get_container(self.prefix)
 
 
     @property
-    def timestamp(self):
+    def timestamp(self) -> float | None:
         """get timestamp from snapshot/bookmark name. Only works for our own snapshots
         with the correct format. Snapshots that are not ours always return None
 
         Note that the tag-part in the name is ignored, so snapsnots are ours regardless of their tag.
-
-        :rtype: int|None
         """
 
         #note: cant use self.tagless_suffix here, because it depends on us
@@ -77,13 +79,13 @@ class ZfsPointInTime(ZfsDataset):
         return seconds
 
     @property
-    def is_ours(self):
+    def is_ours(self) -> bool:
         """return true if this snapshot name belong to the current backup_name and snapshot formatting"""
         return self.timestamp is not None
 
 
     @property
-    def tagless_suffix(self):
+    def tagless_suffix(self) -> str:
         """snapshot or bookmark part of the name, but without the tag. (if its our snapshot we remove the tag)"""
 
         if self.is_ours and self.zfs_node.tag_seperator in self.suffix:
@@ -92,7 +94,7 @@ class ZfsPointInTime(ZfsDataset):
             return self.suffix
 
     @property
-    def tag(self):
+    def tag(self) -> str | None:
         """the tag-part of a snapshot or bookmark, if any. can return None"""
 
         if self.is_ours and self.zfs_node.tag_seperator in self.suffix:

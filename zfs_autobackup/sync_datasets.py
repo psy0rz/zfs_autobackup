@@ -1,30 +1,28 @@
 """Dataset-level replication: sync a selection of source datasets to a target node,
 and thin or destroy target datasets that are missing on the source."""
+from __future__ import annotations
 
+from typing import Iterator
+
+from .ExecuteNode import CommandPart
+from .LogConsole import LogConsole
 from .ThinnerRule import ThinnerRule
 from .ZfsContainer import ZfsContainer
+from .ZfsNode import ZfsNode
+from .ZfsSnapshot import ZfsSnapshot
 from .sync_snapshots import sync_snapshots
 from .util import datetime_now
 
 
-def _missing_datasets(target_dataset, used_target_datasets):
-    """list the datasets under target_dataset that are not used as a backup target (anymore)
-
-    :type target_dataset: ZfsContainer
-    :type used_target_datasets: list[ZfsContainer]
-    :rtype: list[ZfsContainer]
-    """
+def _missing_datasets(target_dataset: ZfsContainer, used_target_datasets: list[ZfsContainer]) -> list[ZfsContainer]:
+    """list the datasets under target_dataset that are not used as a backup target (anymore)"""
 
     return [dataset for dataset in target_dataset.recursive_datasets if dataset not in used_target_datasets]
 
 
-def thin_missing_targets(logger, target_dataset, used_target_datasets):
-    """thin target datasets that are missing on the source.
-
-    :type logger: LogConsole
-    :type target_dataset: ZfsContainer
-    :type used_target_datasets: list[ZfsContainer]
-    """
+def thin_missing_targets(logger: LogConsole, target_dataset: ZfsContainer,
+                         used_target_datasets: list[ZfsContainer]) -> None:
+    """thin target datasets that are missing on the source."""
 
     logger.debug("Thinning obsolete datasets")
     missing_datasets = _missing_datasets(target_dataset, used_target_datasets)
@@ -40,12 +38,9 @@ def thin_missing_targets(logger, target_dataset, used_target_datasets):
             dataset.error("Error during thinning of missing datasets ({})".format(str(e)))
 
 
-def report_missing_targets(target_dataset, used_target_datasets):
+def report_missing_targets(target_dataset: ZfsContainer, used_target_datasets: list[ZfsContainer]) -> None:
     """report target datasets that are missing on the source, without thinning them.
     Parents of used target datasets are not reported, as they only hold the hierarchy.
-
-    :type target_dataset: ZfsContainer
-    :type used_target_datasets: list[ZfsContainer]
     """
 
     for dataset in _missing_datasets(target_dataset, used_target_datasets):
@@ -54,13 +49,8 @@ def report_missing_targets(target_dataset, used_target_datasets):
             dataset.verbose("Missing on source, not thinning")
 
 
-def _destroy_missing_dataset(dataset, destroy_missing, utc):
-    """destroy a single missing dataset if it meets all the requirements, otherwise tell the user why not.
-
-    :type dataset: ZfsContainer
-    :type destroy_missing: str
-    :type utc: bool
-    """
+def _destroy_missing_dataset(dataset: ZfsContainer, destroy_missing: str, utc: bool) -> None:
+    """destroy a single missing dataset if it meets all the requirements, otherwise tell the user why not."""
 
     # cant do anything without our own snapshots
     if not dataset.our_snapshots:
@@ -98,15 +88,9 @@ def _destroy_missing_dataset(dataset, destroy_missing, utc):
     dataset.destroy(fail_exception=True)
 
 
-def destroy_missing_targets(logger, target_dataset, used_target_datasets, destroy_missing, utc):
-    """destroy target datasets that are missing on the source and that meet the requirements
-
-    :type logger: LogConsole
-    :type target_dataset: ZfsContainer
-    :type used_target_datasets: list[ZfsContainer]
-    :type destroy_missing: str
-    :type utc: bool
-    """
+def destroy_missing_targets(logger: LogConsole, target_dataset: ZfsContainer, used_target_datasets: list[ZfsContainer],
+                            destroy_missing: str, utc: bool) -> None:
+    """destroy target datasets that are missing on the source and that meet the requirements"""
 
     logger.debug("Destroying obsolete datasets")
     missing_datasets = _missing_datasets(target_dataset, used_target_datasets)
@@ -120,11 +104,10 @@ def destroy_missing_targets(logger, target_dataset, used_target_datasets, destro
             dataset.error("Error during --destroy-missing: {}".format(str(e)))
 
 
-def _clone_dependencies(source_datasets):
+def _clone_dependencies(source_datasets: list[ZfsContainer]
+                        ) -> Iterator[tuple[ZfsContainer, ZfsSnapshot, ZfsContainer]]:
     """yield (clone_dataset, origin_snapshot, origin_dataset) for every selected dataset that is a
     clone of another selected dataset.
-
-    :type source_datasets: list[ZfsContainer]
     """
 
     for dataset in source_datasets:
@@ -137,17 +120,14 @@ def _clone_dependencies(source_datasets):
             yield dataset, origin_snapshot, origin_dataset
 
 
-def _nearest_selected_ancestors(source_datasets):
+def _nearest_selected_ancestors(source_datasets: list[ZfsContainer]) -> dict[ZfsContainer, ZfsContainer]:
     """Build a map dataset -> nearest dataset above it that is also in the selection. (the direct parent
     might not be selected). Datasets without a selected ancestor are not in the map.
-
-    :type source_datasets: list[ZfsContainer]
-    :rtype: dict[ZfsContainer, ZfsContainer]
     """
 
     selected_datasets = set(source_datasets)
 
-    selected_ancestors = {}
+    selected_ancestors: dict[ZfsContainer, ZfsContainer] = {}
     for dataset in source_datasets:
         ancestor = dataset.parent
         while ancestor is not None and ancestor not in selected_datasets:
@@ -159,7 +139,7 @@ def _nearest_selected_ancestors(source_datasets):
     return selected_ancestors
 
 
-def _sort_parents_and_origins_first(source_datasets):
+def _sort_parents_and_origins_first(source_datasets: list[ZfsContainer]) -> list[ZfsContainer]:
     """Reorder source_datasets so that every dataset comes after its parents, and every clone comes after its origin.
     Other than that, the original order is kept as much as possible.
 
@@ -168,17 +148,14 @@ def _sort_parents_and_origins_first(source_datasets):
 
     After a zfs promote or rename its possible that parents and origins are waiting for each other. In that case the
     parent goes first, and that parent will become a full send instead of a clone.
-
-    :type source_datasets: list[ZfsContainer]
-    :rtype: list[ZfsContainer]
     """
 
     selected_ancestors = _nearest_selected_ancestors(source_datasets)
     clone_origins = {clone_dataset: origin_dataset
                      for clone_dataset, origin_snapshot, origin_dataset in _clone_dependencies(source_datasets)}
 
-    sorted_datasets = []
-    done_datasets = {None}  # None: has no selected ancestor or origin to wait for
+    sorted_datasets: list[ZfsContainer] = []
+    done_datasets: set[ZfsContainer | None] = {None}  # None: has no selected ancestor or origin to wait for
     waiting_datasets = source_datasets
     while waiting_datasets:
 
@@ -194,7 +171,7 @@ def _sort_parents_and_origins_first(source_datasets):
             # some are waiting for each other: follow what they're waiting for until we're going in circles, and let one
             # that only waits for its origin go ahead. (there always is one, since ancestors alone can never form a circle)
             dataset = still_waiting_datasets[0]
-            followed_datasets = set()
+            followed_datasets: set[ZfsContainer] = set()
             while dataset not in followed_datasets or selected_ancestors.get(dataset) not in done_datasets:
                 followed_datasets.add(dataset)
                 if selected_ancestors.get(dataset) not in done_datasets:
@@ -210,64 +187,50 @@ def _sort_parents_and_origins_first(source_datasets):
     return sorted_datasets
 
 
-def _required_origin_snapshots(source_datasets):
+def _required_origin_snapshots(source_datasets: list[ZfsContainer]) -> dict[ZfsContainer, set[ZfsSnapshot]]:
     """Build a map origin_dataset -> set of origin snapshots that downstream clones (also in the
     selection) need pinned on the target. Used to force-include those specific snapshots even
     without --other-snapshots.
-
-    :type source_datasets: list[ZfsContainer]
-    :rtype: dict[ZfsContainer, set[ZfsSnapshot]]
     """
 
-    required = {}
+    required: dict[ZfsContainer, set[ZfsSnapshot]] = {}
     for clone_dataset, origin_snapshot, origin_dataset in _clone_dependencies(source_datasets):
         required.setdefault(origin_dataset, set()).add(origin_snapshot)
     return required
 
 
-def sync_datasets(logger, source_node, source_datasets, target_node, bookmark_tag,
-                  send_pipes, recv_pipes, target_path, strip_path,
-                  no_clone, no_send, no_bookmarks, no_thinning, no_thinning_missing,
-                  filter_properties, set_properties,
-                  ignore_transfer_errors, holds, other_snapshots,
-                  destroy_changes, destroy_incompatible_snapshots, destroy_incompatible_datasets,
-                  decrypt, encrypt, zfs_compressed, guid_check, property_format, debug,
-                  target_dataset_base, destroy_missing, utc):
-    """Sync datasets, or thin-only on both sides.
-
-    :type logger: LogConsole
-    :type source_node: ZfsNode
-    :type source_datasets: list[ZfsContainer]
-    :type target_node: ZfsNode
-    :type bookmark_tag: str
-    :type send_pipes: list[str]
-    :type recv_pipes: list[str]
-    :type target_path: str
-    :type strip_path: int
-    :type no_clone: bool
-    :type no_send: bool
-    :type no_bookmarks: bool
-    :type no_thinning: bool
-    :type no_thinning_missing: bool
-    :type filter_properties: list[str]
-    :type set_properties: list[str]
-    :type ignore_transfer_errors: bool
-    :type holds: bool
-    :type other_snapshots: bool
-    :type destroy_changes: bool
-    :type destroy_incompatible_snapshots: bool
-    :type destroy_incompatible_datasets: bool
-    :type decrypt: bool
-    :type encrypt: bool
-    :type zfs_compressed: bool
-    :type guid_check: bool
-    :type property_format: str
-    :type debug: bool
-    :type target_dataset_base: ZfsContainer
-    :type destroy_missing: str|None
-    :type utc: bool
-    :rtype: int
-    """
+def sync_datasets(logger: LogConsole,
+                  source_node: ZfsNode,
+                  source_datasets: list[ZfsContainer],
+                  target_node: ZfsNode,
+                  bookmark_tag: str,
+                  send_pipes: list[CommandPart],
+                  recv_pipes: list[CommandPart],
+                  target_path: str,
+                  strip_path: int,
+                  no_clone: bool,
+                  no_send: bool,
+                  no_bookmarks: bool,
+                  no_thinning: bool,
+                  no_thinning_missing: bool,
+                  filter_properties: list[str],
+                  set_properties: list[str],
+                  ignore_transfer_errors: bool,
+                  holds: bool,
+                  other_snapshots: bool,
+                  destroy_changes: bool,
+                  destroy_incompatible_snapshots: bool,
+                  destroy_incompatible_datasets: bool,
+                  decrypt: bool,
+                  encrypt: bool,
+                  zfs_compressed: bool,
+                  guid_check: bool,
+                  property_format: str,
+                  debug: bool,
+                  target_dataset_base: ZfsContainer,
+                  destroy_missing: str | None,
+                  utc: bool) -> int:
+    """Sync datasets, or thin-only on both sides."""
 
     if not no_clone:
         source_datasets = _sort_parents_and_origins_first(source_datasets)
@@ -276,9 +239,9 @@ def sync_datasets(logger, source_node, source_datasets, target_node, bookmark_ta
         required_origin_snapshots = {}
 
     fail_count = 0
-    target_datasets = []
-    failed_target_datasets = []
-    bookmarks_unsupported_pools = set()  # source pools we've already warned about
+    target_datasets: list[ZfsContainer] = []
+    failed_target_datasets: list[ZfsContainer] = []
+    bookmarks_unsupported_pools: set[str] = set()  # source pools we've already warned about
     for count, source_dataset in enumerate(source_datasets, start=1):
 
         logger.progress("Analysing dataset...", count, len(source_datasets), fail_count)

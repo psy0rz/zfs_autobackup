@@ -1,5 +1,8 @@
+from __future__ import annotations
+
 import hashlib
 import os
+from typing import BinaryIO, Callable, Generator, Iterable
 
 
 class BlockHasher():
@@ -16,7 +19,8 @@ class BlockHasher():
 
     """
 
-    def __init__(self, count=10000, bs=4096, hash_class=hashlib.sha1, skip=0):
+    def __init__(self, count: int = 10000, bs: int = 4096, hash_class: Callable[[], hashlib._Hash] = hashlib.sha1,
+                 skip: int = 0) -> None:
         self.count = count
         self.bs = bs
         self.chunk_size = bs * count
@@ -28,7 +32,7 @@ class BlockHasher():
 
         self.stats_total_bytes = 0
 
-    def _seek_next_chunk(self, fh, fsize):
+    def _seek_next_chunk(self, fh: BinaryIO, fsize: int) -> int | bool:
         """seek fh to next chunk and update skip counter.
         returns chunk_nr
         return false it should skip the rest of the file
@@ -58,7 +62,7 @@ class BlockHasher():
             self._skip_count = self.skip
             return fh.tell() // self.chunk_size
 
-    def generate(self, fname):
+    def generate(self, fname: str) -> Generator[tuple[int, str], None, None]:
         """Generates checksums
 
         yields(chunk_nr, hexdigest)
@@ -89,7 +93,8 @@ class BlockHasher():
 
                 yield (chunk_nr, hash.hexdigest())
 
-    def compare(self, fname, generator):
+    def compare(self, fname: str, generator: Iterable[tuple[int | str, str]]
+                ) -> Generator[tuple[int | str, str, str], None, None]:
         """reads from generator and compares blocks
         Yields mismatches in the form: ( chunk_nr, hexdigest, actual_hexdigest)
         Yields errors in the form: ( chunk_nr, hexdigest, "message" )

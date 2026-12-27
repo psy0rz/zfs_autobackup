@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import argparse
 import os.path
 import sys
@@ -13,7 +15,7 @@ class CliBase(object):
     VERSION = "4.1-beta1"
     HEADER = "{} v{} - (c)2026 E.H.Eefting (edwin@datux.nl)".format(os.path.basename(sys.argv[0]), VERSION)
 
-    def __init__(self, argv, print_arguments=True):
+    def __init__(self, argv: list[str], print_arguments: bool = True) -> None:
 
         self.parser = self.get_parser()
         self.args = self.parse_args(argv)
@@ -22,7 +24,7 @@ class CliBase(object):
         if print_arguments:
             print("ARGUMENTS: " + " ".join(argv))
 
-    def parse_args(self, argv):
+    def parse_args(self, argv: list[str]) -> argparse.Namespace:
         """parses the arguments and does additional checks, might print warnings or notes
         Overridden in subclasses with extra checks.
         """
@@ -59,7 +61,7 @@ class CliBase(object):
 
         return args
 
-    def get_parser(self):
+    def get_parser(self) -> argparse.ArgumentParser:
         """build up the argument parser
         Overridden in subclasses that add extra arguments
         """
@@ -89,24 +91,25 @@ class CliBase(object):
 
         return parser
 
-    def verbose(self, txt):
+    def verbose(self, txt: str) -> None:
         self.log.verbose(txt)
 
-    def warning(self, txt):
+    def warning(self, txt: str) -> None:
         self.log.warning(txt)
 
-    def error(self, txt):
+    def error(self, txt: str) -> None:
         self.log.error(txt)
 
-    def debug(self, txt):
+    def debug(self, txt: str) -> None:
         self.log.debug(txt)
 
-    def progress(self, txt, current=None, total=None, failed=None):
+    def progress(self, txt: str, current: int | None = None, total: int | None = None,
+                 failed: int | None = None) -> None:
         self.log.progress(txt, current, total, failed)
 
-    def clear_progress(self):
+    def clear_progress(self) -> None:
         self.log.clear_progress()
 
-    def set_title(self, title):
+    def set_title(self, title: str) -> None:
         self.log.verbose("")
         self.log.verbose("#### " + title)

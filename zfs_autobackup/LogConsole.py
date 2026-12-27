@@ -1,8 +1,8 @@
-# python 2 compatibility
-from __future__ import print_function
+from __future__ import annotations
 
 import sys
 import time
+from typing import TextIO
 
 try:
     import colorama
@@ -17,7 +17,7 @@ class LogConsole:
     # ANSI escape used as a fallback when colorama isn't available
     _CLEAR_LINE = "\033[2K\r"
 
-    def __init__(self, show_debug, show_verbose, color):
+    def __init__(self, show_debug: bool, show_verbose: bool, color: bool) -> None:
         self.last_log = ""
         self.show_debug = show_debug
         self.show_verbose = show_verbose
@@ -30,11 +30,11 @@ class LogConsole:
 
         self.colorama = color and _COLORAMA_AVAILABLE
 
-        self._failed=None
-        self._current=None
-        self._total=None
+        self._failed: int | None = None
+        self._current: int | None = None
+        self._total: int | None = None
 
-    def _write(self, txt, stream, end="\n"):
+    def _write(self, txt: str, stream: TextIO, end: str = "\n") -> None:
         try:
             print(txt, end=end, file=stream)
             stream.flush()
@@ -42,14 +42,14 @@ class LogConsole:
             if not self.ignore_broken_pipe:
                 raise
 
-    def error(self, txt):
+    def error(self, txt: str) -> None:
         self.clear_progress()
         if self.colorama:
             self._write(colorama.Fore.RED + colorama.Style.BRIGHT + "! " + txt + colorama.Style.RESET_ALL, sys.stderr)
         else:
             self._write("! " + txt, sys.stderr)
 
-    def warning(self, txt):
+    def warning(self, txt: str) -> None:
         self.clear_progress()
         if self.colorama:
             self._write(colorama.Fore.YELLOW + colorama.Style.NORMAL + "  NOTE: " + txt + colorama.Style.RESET_ALL,
@@ -57,7 +57,7 @@ class LogConsole:
         else:
             self._write("  NOTE: " + txt, sys.stdout)
 
-    def verbose(self, txt):
+    def verbose(self, txt: str) -> None:
         if self.show_verbose:
             self.clear_progress()
             if self.colorama:
@@ -65,7 +65,7 @@ class LogConsole:
             else:
                 self._write("  " + txt, sys.stdout)
 
-    def debug(self, txt):
+    def debug(self, txt: str) -> None:
         if self.show_debug:
             self.clear_progress()
             if self.colorama:
@@ -73,7 +73,8 @@ class LogConsole:
             else:
                 self._write("# " + txt, sys.stdout)
 
-    def progress(self, txt, current=None, total=None, failed=None):
+    def progress(self, txt: str, current: int | None = None, total: int | None = None,
+                 failed: int | None = None) -> None:
         if not self.show_progress:
             return
 
@@ -100,7 +101,7 @@ class LogConsole:
 
         self._write(line, sys.stderr, end="\r")
 
-    def clear_progress(self):
+    def clear_progress(self) -> None:
         if not self.show_progress:
             return
 

@@ -1,22 +1,19 @@
 """Snapshot-level replication: sync the snapshots of one dataset to a target dataset,
 thinning out obsolete snapshots on both sides along the way."""
+from __future__ import annotations
 
+
+from .ExecuteNode import CommandPart
 from .ZfsBookmark import ZfsBookmark
 from .ZfsContainer import ZfsContainer
-from .ZfsPointInTime import ZfsPointInTime
+from .ZfsNode import ZfsNode
 from .ZfsSnapshot import ZfsSnapshot
 
 
-def _resolve_clone_origin(source_dataset, target_node, target_path, strip_path, guid_check):
+def _resolve_clone_origin(source_dataset: ZfsContainer, target_node: ZfsNode, target_path: str, strip_path: int,
+                          guid_check: bool) -> ZfsSnapshot | None:
     """Return the source-side origin snapshot to use as zfs send -i base for a clone,
     or None if the clone relationship cannot be preserved on the target.
-
-    :type source_dataset: ZfsContainer
-    :type target_node: ZfsNode
-    :type target_path: str
-    :type strip_path: int
-    :type guid_check: bool
-    :rtype: ZfsSnapshot|None
     """
 
     source_origin_snap = source_dataset.origin
@@ -58,17 +55,10 @@ def _resolve_clone_origin(source_dataset, target_node, target_path, strip_path, 
     return source_origin_snap
 
 
-def _pre_clean(source_dataset, target_dataset, source_common_snapshot, source_obsoletes, target_obsoletes,
-               target_transfers):
-    """cleanup old stuff on source and target before starting snapshot syncing
-
-    :type source_dataset: ZfsContainer
-    :type target_dataset: ZfsContainer
-    :type source_common_snapshot: ZfsSnapshot|ZfsBookmark|None
-    :type source_obsoletes: list[ZfsSnapshot]
-    :type target_obsoletes: list[ZfsSnapshot]
-    :type target_transfers: list[ZfsSnapshot]
-    """
+def _pre_clean(source_dataset: ZfsContainer, target_dataset: ZfsContainer,
+               source_common_snapshot: ZfsSnapshot | ZfsBookmark | None, source_obsoletes: list[ZfsSnapshot],
+               target_obsoletes: list[ZfsSnapshot], target_transfers: list[ZfsSnapshot]) -> None:
+    """cleanup old stuff on source and target before starting snapshot syncing"""
 
     # on source: delete all obsoletes that are not in target_transfers (except common snapshot, if its not a bookmark)
     for source_snapshot in source_dataset.snapshots:
@@ -89,19 +79,12 @@ def _pre_clean(source_dataset, target_dataset, source_common_snapshot, source_ob
             target_snapshot.destroy()
 
 
-def _handle_incompatible_target(target_dataset, incompatible_target_snapshots, destroy_changes,
-                                destroy_incompatible_snapshots, destroy_incompatible_datasets, has_common_snapshot,
-                                is_resume):
+def _handle_incompatible_target(target_dataset: ZfsContainer, incompatible_target_snapshots: list[ZfsSnapshot],
+                                destroy_changes: bool, destroy_incompatible_snapshots: bool,
+                                destroy_incompatible_datasets: bool, has_common_snapshot: bool,
+                                is_resume: bool) -> None:
     """destroy changes and incompatible snapshots on target before sync, or inform user what to do. (only call this if
     there is something to transfer)
-
-    :type target_dataset: ZfsContainer
-    :type incompatible_target_snapshots: list[ZfsSnapshot]
-    :type destroy_changes: bool
-    :type destroy_incompatible_snapshots: bool
-    :type destroy_incompatible_datasets: bool
-    :type has_common_snapshot: bool
-    :type is_resume: bool
     """
 
     if not target_dataset.exists:
@@ -165,14 +148,9 @@ def _handle_incompatible_target(target_dataset, incompatible_target_snapshots, d
     target_dataset.rollback()
 
 
-def _validate_resume_token(source_dataset, target_dataset, start_snapshot):
-    """validate and return the resume token, or abort (destroy) the resume state if its no longer valid
-
-    :type source_dataset: ZfsContainer
-    :type target_dataset: ZfsContainer
-    :type start_snapshot: ZfsSnapshot|None
-    :rtype: str|None
-    """
+def _validate_resume_token(source_dataset: ZfsContainer, target_dataset: ZfsContainer,
+                           start_snapshot: ZfsSnapshot | None) -> str | None:
+    """validate and return the resume token, or abort (destroy) the resume state if its no longer valid"""
 
     if not target_dataset.exists or 'receive_resume_token' not in target_dataset.properties:
         return None
@@ -194,21 +172,12 @@ def _validate_resume_token(source_dataset, target_dataset, start_snapshot):
     return resume_token
 
 
-def _plan_sync(source_dataset, target_dataset, also_other_snapshots, guid_check, raw, bookmark_tag,
-               no_clone, target_path, strip_path, required_snapshots=None):
+def _plan_sync(source_dataset: ZfsContainer, target_dataset: ZfsContainer, also_other_snapshots: bool,
+               guid_check: bool, raw: bool, bookmark_tag: str, no_clone: bool, target_path: str | None,
+               strip_path: int, required_snapshots: set[ZfsSnapshot] | None = None
+               ) -> tuple[ZfsSnapshot | ZfsBookmark | None, bool, list[ZfsSnapshot], list[ZfsSnapshot],
+                          list[ZfsSnapshot], list[ZfsSnapshot]]:
     """Determine at what snapshot to start syncing to target_dataset and what to sync and what to keep.
-
-    :type source_dataset: ZfsContainer
-    :type target_dataset: ZfsContainer
-    :type also_other_snapshots: bool
-    :type guid_check: bool
-    :type raw: bool
-    :type bookmark_tag: str
-    :type no_clone: bool
-    :type target_path: str
-    :type strip_path: int
-    :type required_snapshots: set[ZfsSnapshot]|None
-    :rtype: ( ZfsSnapshot|ZfsBookmark|None, bool, list[ZfsSnapshot], list[ZfsSnapshot], list[ZfsSnapshot], list[ZfsSnapshot] )
 
     Returns:
         tuple: A tuple containing:
@@ -299,15 +268,9 @@ def _plan_sync(source_dataset, target_dataset, also_other_snapshots, guid_check,
             incompatible_target_snapshots)
 
 
-def _active_properties(source_dataset, filter_properties, set_properties, property_format):
-    """determine the property filter/set lists to use for this transfer
-
-    :type source_dataset: ZfsContainer
-    :type filter_properties: list[str]
-    :type set_properties: list[str]
-    :type property_format: str
-    :rtype: (list[str], list[str])
-    """
+def _active_properties(source_dataset: ZfsContainer, filter_properties: list[str], set_properties: list[str],
+                       property_format: str) -> tuple[list[str], list[str]]:
+    """determine the property filter/set lists to use for this transfer"""
 
     (active_filter_properties, active_set_properties) = source_dataset.get_allowed_properties(filter_properties,
                                                                                               set_properties)
@@ -321,18 +284,12 @@ def _active_properties(source_dataset, filter_properties, set_properties, proper
     return active_filter_properties, active_set_properties
 
 
-def _post_transfer_source_cleanup(source_snapshot, prev_base, source_obsoletes, holds, use_bookmarks, bookmark_tag):
+def _post_transfer_source_cleanup(source_snapshot: ZfsSnapshot, prev_base: ZfsSnapshot | ZfsBookmark | None,
+                                  source_obsoletes: list[ZfsSnapshot], holds: bool, use_bookmarks: bool,
+                                  bookmark_tag: str) -> ZfsSnapshot | ZfsBookmark:
     """after source_snapshot was transferred: hold or bookmark it as the new common snapshot, and
     release/destroy the previous one if its obsolete. Returns the source-side point-in-time to use
     as base for the next incremental send.
-
-    :type source_snapshot: ZfsSnapshot
-    :type prev_base: ZfsPointInTime|None
-    :type source_obsoletes: list[ZfsSnapshot]
-    :type holds: bool
-    :type use_bookmarks: bool
-    :type bookmark_tag: str
-    :rtype: ZfsPointInTime
     """
 
     if use_bookmarks:
@@ -362,40 +319,33 @@ def _post_transfer_source_cleanup(source_snapshot, prev_base, source_obsoletes, 
     return source_snapshot
 
 
-def sync_snapshots(source_dataset, target_dataset, features, show_progress, filter_properties, set_properties,
-                   ignore_recv_exit_code, holds, decrypt, encrypt, also_other_snapshots,
-                   no_send, destroy_changes, destroy_incompatible_snapshots, destroy_incompatible_datasets,
-                   send_pipes, recv_pipes, zfs_compressed, guid_check, use_bookmarks, bookmark_tag, property_format,
-                   no_clone=True, target_path=None, strip_path=0, required_snapshots=None):
-    """sync source_dataset's snapshots to target_dataset, while also thinning out old snapshots along the way.
-
-    :type source_dataset: ZfsContainer
-    :type target_dataset: ZfsContainer
-    :type features: list[str]
-    :type show_progress: bool
-    :type filter_properties: list[str]
-    :type set_properties: list[str]
-    :type ignore_recv_exit_code: bool
-    :type holds: bool
-    :type decrypt: bool
-    :type encrypt: bool
-    :type also_other_snapshots: bool
-    :type no_send: bool
-    :type destroy_changes: bool
-    :type destroy_incompatible_snapshots: bool
-    :type destroy_incompatible_datasets: bool
-    :type send_pipes: list[str]
-    :type recv_pipes: list[str]
-    :type zfs_compressed: bool
-    :type guid_check: bool
-    :type use_bookmarks: bool
-    :type bookmark_tag: str
-    :type property_format: str
-    :type no_clone: bool
-    :type target_path: str
-    :type strip_path: int
-    :type required_snapshots: set[ZfsSnapshot]|None
-    """
+def sync_snapshots(source_dataset: ZfsContainer,
+                   target_dataset: ZfsContainer,
+                   features: list[str],
+                   show_progress: bool,
+                   filter_properties: list[str],
+                   set_properties: list[str],
+                   ignore_recv_exit_code: bool,
+                   holds: bool,
+                   decrypt: bool,
+                   encrypt: bool,
+                   also_other_snapshots: bool,
+                   no_send: bool,
+                   destroy_changes: bool,
+                   destroy_incompatible_snapshots: bool,
+                   destroy_incompatible_datasets: bool,
+                   send_pipes: list[CommandPart],
+                   recv_pipes: list[CommandPart],
+                   zfs_compressed: bool,
+                   guid_check: bool,
+                   use_bookmarks: bool,
+                   bookmark_tag: str,
+                   property_format: str,
+                   no_clone: bool = True,
+                   target_path: str | None = None,
+                   strip_path: int = 0,
+                   required_snapshots: set[ZfsSnapshot] | None = None) -> None:
+    """sync source_dataset's snapshots to target_dataset, while also thinning out old snapshots along the way."""
 
     # determine how to handle encryption during the transfer:
     send_properties = True

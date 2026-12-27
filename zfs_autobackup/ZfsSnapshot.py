@@ -1,29 +1,36 @@
-from typing import cast
+from __future__ import annotations
 
-from .ExecuteNode import ExecuteError
+from typing import TYPE_CHECKING, Iterator, Sequence, cast
+
+from .CmdPipe import CmdPipe
+from .ExecuteNode import CommandPart, ExecuteError
 from .ZfsPointInTime import ZfsPointInTime
+
+if TYPE_CHECKING:
+    from .ZfsBookmark import ZfsBookmark
+    from .ZfsContainer import ZfsContainer
 
 
 class ZfsSnapshot(ZfsPointInTime):
     """A ZFS snapshot"""
 
     @property
-    def prefix(self):
+    def prefix(self) -> str:
         (filesystem, snapshot) = self.name.split("@")
         return filesystem
 
     @property
-    def suffix(self):
+    def suffix(self) -> str:
         (filesystem, snapshot_name) = self.name.split("@")
         return snapshot_name
 
     @property
-    def typed_suffix(self):
+    def typed_suffix(self) -> str:
         return "@" + self.suffix
 
 
     @property
-    def is_snapshot_excluded(self):
+    def is_snapshot_excluded(self) -> bool:
         """true if this is a snapshot and matches the exclude pattern"""
         suffix = self.suffix
         for pattern in self.zfs_node.exclude_snapshot_patterns:
@@ -32,12 +39,9 @@ class ZfsSnapshot(ZfsPointInTime):
                 return True
         return False
 
-    def find_snapshot_by_suffix(self, snapshot_bookmarks):
-        """return ZfsSnapshot|ZfsBookmark from the list of snapshot_bookmarks, if it matches our snapshot_name. Otherwise None
-        Args:
-            :type snapshot_bookmarks: list[ZfsSnapshot|ZfsBookmark]
-            :rtype: ZfsSnapshot|ZfsBookmark|None
-        """
+    def find_snapshot_by_suffix(self, snapshot_bookmarks: Sequence[ZfsSnapshot | ZfsBookmark]
+                                ) -> ZfsSnapshot | ZfsBookmark | None:
+        """return ZfsSnapshot|ZfsBookmark from the list of snapshot_bookmarks, if it matches our snapshot_name. Otherwise None"""
 
         for snapshot_bookmark in snapshot_bookmarks:
             if snapshot_bookmark.tagless_suffix == self.tagless_suffix:
@@ -45,30 +49,20 @@ class ZfsSnapshot(ZfsPointInTime):
 
         return None
 
-    def send_pipe(self, features, prev_snapshot, resume_token, show_progress, raw, send_properties, write_embedded,
-                  send_pipes, zfs_compressed):
+    def send_pipe(self, features: list[str], prev_snapshot: ZfsSnapshot | ZfsBookmark | None,
+                  resume_token: str | None, show_progress: bool, raw: bool, send_properties: bool,
+                  write_embedded: bool, send_pipes: list[CommandPart], zfs_compressed: bool) -> CmdPipe:
         """returns a pipe with zfs send output for this snapshot
-
-        resume_token: resume sending from this token. (in that case we don't
-        need to know snapshot names)
 
         If prev_snapshot is on a different parent dataset (clone-of-origin case),
         its full name is passed to zfs send -i; otherwise the short @suffix form is used.
 
-        Args:
-            :param send_pipes: output cmd array that will be added to actual zfs send command. (e.g. mbuffer or compression program)
-            :type send_pipes: list[str]
-            :type features: list[str]
-            :type prev_snapshot: ZfsSnapshot|ZfsBookmark|None
-            :type resume_token: str|None
-            :type show_progress: bool
-            :type raw: bool
-            :type send_properties: bool
-            :type write_embedded: bool
-            :type zfs_compressed: bool
+        :param resume_token: resume sending from this token. (in that case we don't
+                             need to know snapshot names)
+        :param send_pipes: output cmd array that will be added to actual zfs send command. (e.g. mbuffer or compression program)
         """
         # build source command
-        cmd = []
+        cmd: list[CommandPart] = []
 
         cmd.extend(["zfs", "send", ])
 
@@ -113,26 +107,20 @@ class ZfsSnapshot(ZfsPointInTime):
 
         cmd.extend(send_pipes)
 
-        output_pipe = self.zfs_node.run(cmd, pipe=True, readonly=True)
+        output_pipe = cast("CmdPipe", self.zfs_node.run(cmd, pipe=True, readonly=True))
 
         return output_pipe
 
-    def recv_pipe(self, pipe, features, recv_pipes, filter_properties=None, set_properties=None, ignore_exit_code=False,
-                  force=False):
+    def recv_pipe(self, pipe: CmdPipe, features: list[str], recv_pipes: list[CommandPart],
+                  filter_properties: list[str] | None = None, set_properties: list[str] | None = None,
+                  ignore_exit_code: bool = False, force: bool = False) -> None:
         """starts a zfs recv for this snapshot and uses pipe as input
 
         note: you can it both on a snapshot or filesystem object. The
         resulting zfs command is the same, only our object cache is invalidated
         differently.
 
-        Args:
-            :param recv_pipes: input cmd array that will be prepended to actual zfs recv command. (e.g. mbuffer or decompression program)
-            :type pipe: subprocess.pOpen
-            :type features: list[str]
-            :type filter_properties: list[str]
-            :type set_properties: list[str]
-            :type ignore_exit_code: bool
-            :type force: bool
+        :param recv_pipes: input cmd array that will be prepended to actual zfs recv command. (e.g. mbuffer or decompression program)
         """
 
         if set_properties is None:
@@ -142,7 +130,7 @@ class ZfsSnapshot(ZfsPointInTime):
             filter_properties = []
 
         # build target command
-        cmd = []
+        cmd: list[CommandPart] = []
 
         cmd.extend(recv_pipes)
 
@@ -196,30 +184,16 @@ class ZfsSnapshot(ZfsPointInTime):
         # at this point we're sure the actual dataset exists
         self.parent.force_exists = True
 
-    def transfer_snapshot(self, target_snapshot, features, prev_snapshot, show_progress,
-                          filter_properties, set_properties, ignore_recv_exit_code, resume_token,
-                          raw, send_properties, write_embedded, send_pipes, recv_pipes, zfs_compressed, force):
+    def transfer_snapshot(self, target_snapshot: ZfsSnapshot, features: list[str],
+                          prev_snapshot: ZfsSnapshot | ZfsBookmark | None, show_progress: bool,
+                          filter_properties: list[str] | None, set_properties: list[str] | None,
+                          ignore_recv_exit_code: bool, resume_token: str | None, raw: bool, send_properties: bool,
+                          write_embedded: bool, send_pipes: list[CommandPart], recv_pipes: list[CommandPart],
+                          zfs_compressed: bool, force: bool) -> None:
         """transfer this snapshot to target_snapshot. specify prev_snapshot for
         incremental transfer
 
         connects a send_pipe() to recv_pipe()
-
-        Args:
-            :type send_pipes: list[str]
-            :type recv_pipes: list[str]
-            :type target_snapshot: ZfsSnapshot
-            :type features: list[str]
-            :type prev_snapshot: ZfsSnapshot|ZfsBookmark|None
-            :type show_progress: bool
-            :type filter_properties: list[str]
-            :type set_properties: list[str]
-            :type ignore_recv_exit_code: bool
-            :type resume_token: str|None
-            :type raw: bool
-            :type send_properties: bool
-            :type write_embedded: bool
-            :type zfs_compressed: bool
-            :type force: bool
         """
 
         if set_properties is None:
@@ -256,7 +230,7 @@ class ZfsSnapshot(ZfsPointInTime):
             if not target_snapshot.zfs_node.readonly:
                 target_snapshot.parent.automount()
 
-    def bookmark(self, tag):
+    def bookmark(self, tag: str) -> ZfsBookmark:
         """Bookmark this snapshot, and return the bookmark. If the bookmark already exist, it returns it."""
         # NOTE: we use the tag to add the target_path GUID, so that we can have multiple bookmarks for the same snapshot, but for different targets.
         # This is to make sure you can send a backup to two locations, without them interfering with eachothers bookmarks.
@@ -282,40 +256,40 @@ class ZfsSnapshot(ZfsPointInTime):
         return bookmark
 
     @property
-    def holds(self):
+    def holds(self) -> Iterator[str]:
 
-        output = cast("list[list[str]]", cast(object, self.zfs_node.run(
-            ["zfs", "holds", "-H", self.name], valid_exitcodes=[0], tab_split=True, readonly=True)))
+        output = cast("list[list[str]]", self.zfs_node.run(
+            ["zfs", "holds", "-H", self.name], valid_exitcodes=[0], tab_split=True, readonly=True))
         return map(lambda fields: fields[1], output)
 
-    def is_hold(self):
+    def is_hold(self) -> bool:
         """did we hold this snapshot?"""
         return self.zfs_node.hold_name in self.holds
 
-    def hold(self):
+    def hold(self) -> None:
         """hold snapshot"""
         self.debug("holding")
         self.zfs_node.run(["zfs", "hold", self.zfs_node.hold_name, self.name], valid_exitcodes=[0, 1])
 
-    def release(self):
+    def release(self) -> None:
         """release snapshot"""
         if self.zfs_node.readonly or self.is_hold():
             self.debug("releasing")
             self.zfs_node.run(["zfs", "release", self.zfs_node.hold_name, self.name], valid_exitcodes=[0, 1])
 
 
-    def rollback(self):
+    def rollback(self) -> None:
 
         self.debug("Rolling back")
         self.zfs_node.run(["zfs", "rollback", self.name])
 
-    def destroy(self, fail_exception=False, deferred=False):
+    def destroy(self, fail_exception: bool = False, deferred: bool = False) -> bool:
 
         self.verbose("Destroying")
         self.release()
         return super().destroy(fail_exception=fail_exception, deferred=deferred)
 
-    def simulate_destroy_errors(self):
+    def simulate_destroy_errors(self) -> None:
         # a clone could already be destroyed in this same (simulated) run
         clone_names = [clone_name for clone_name in self.properties.get('clones', '-').split(",")
                        if clone_name not in ('', '-') and self.zfs_node.get_container(clone_name).exists]
@@ -330,10 +304,8 @@ class ZfsSnapshot(ZfsPointInTime):
                 self.error("cannot destroy: it's being held: {}".format(", ".join(other_holds)))
                 raise ExecuteError("Snapshot is being held")
 
-    def clone(self, name):
-        """clones this snapshot and returns ZfsContainer of the clone
-        :rtype: ZfsContainer
-        """
+    def clone(self, name: str) -> ZfsContainer:
+        """clones this snapshot and returns ZfsContainer of the clone"""
 
         self.debug("Cloning to {}".format(name))
 

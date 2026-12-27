@@ -1,10 +1,12 @@
+from __future__ import annotations
+
 import re
 
 
 class ThinnerRule:
     """a thinning schedule rule for Thinner"""
 
-    TIME_NAMES = {
+    TIME_NAMES: dict[str, float] = {
         'y': 3600 * 24 * 365.25,
         'm': 3600 * 24 * 30,
         'w': 3600 * 24 * 7,
@@ -14,7 +16,7 @@ class ThinnerRule:
         's': 1,
     }
 
-    TIME_DESC = {
+    TIME_DESC: dict[str, str] = {
         'y': 'year',
         'm': 'month',
         'w': 'week',
@@ -24,7 +26,7 @@ class ThinnerRule:
         's': 'second',
     }
 
-    def __init__(self, rule_str):
+    def __init__(self, rule_str: str) -> None:
         """parse scheduling string
             example:
                 daily snapshot, remove after a week:     1d1w
@@ -68,7 +70,7 @@ class ThinnerRule:
             period_amount, self.TIME_DESC[period_unit], period_amount != 1 and "s" or "", ttl_amount,
             self.TIME_DESC[ttl_unit], ttl_amount != 1 and "s" or "")
 
-    def __str__(self):
+    def __str__(self) -> str:
         """get schedule as a schedule string"""
 
         return self.rule_str

@@ -1,16 +1,23 @@
+from __future__ import annotations
+
+from typing import Any, TypeVar
+
 from .ThinnerRule import ThinnerRule
+
+# any object with a timestamp attribute
+ThinnableObject = TypeVar("ThinnableObject", bound=Any)
 
 
 class Thinner:
     """progressive thinner (universal, used for cleaning up snapshots)"""
 
-    def __init__(self, schedule_str=""):
+    def __init__(self, schedule_str: str = "") -> None:
         """
         Args:
             schedule_str: comma seperated list of ThinnerRules. A plain number specifies how many snapshots to always keep.
         """
 
-        self.rules = []
+        self.rules: list[ThinnerRule] = []
         self.always_keep = 0
 
         if schedule_str == "":
@@ -30,7 +37,7 @@ class Thinner:
             else:
                 self.rules.append(ThinnerRule(rule_str))
 
-    def human_rules(self):
+    def human_rules(self) -> list[str]:
         """get list of human readable rules"""
         ret = []
         if self.always_keep:
@@ -40,7 +47,8 @@ class Thinner:
 
         return ret
 
-    def thin(self, objects, keep_objects, now):
+    def thin(self, objects: list[ThinnableObject], keep_objects: list[ThinnableObject], now: float
+             ) -> tuple[list[ThinnableObject], list[ThinnableObject]]:
         """thin list of objects with current schedule rules. objects: list of
         objects to thin. every object should have timestamp attribute.
 
@@ -64,7 +72,7 @@ class Thinner:
             always_keep_objects = []
 
         # determine time blocks
-        time_blocks = {}
+        time_blocks: dict[float, dict[int, bool]] = {}
         for rule in self.rules:
             time_blocks[rule.period] = {}
 

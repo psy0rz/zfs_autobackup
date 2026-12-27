@@ -1,7 +1,9 @@
-from __future__ import print_function
+from __future__ import annotations
 
+import argparse
 import time
 from signal import signal, SIGPIPE
+from typing import Any, Generator, Iterable
 
 from . import util
 from .TreeHasher import TreeHasher
@@ -15,7 +17,7 @@ from .ZfsSnapshot import ZfsSnapshot
 # NOTE: zfscheck has no ssh support, because it would be too problematic during cleanup of temporary mounts and clones.
 class ZfsCheck(CliBase):
 
-    def __init__(self, argv, print_arguments=True):
+    def __init__(self, argv: list[str], print_arguments: bool = True) -> None:
 
         # NOTE: common options argument parsing are in CliBase
         super(ZfsCheck, self).__init__(argv, print_arguments)
@@ -26,7 +28,7 @@ class ZfsCheck(CliBase):
 
         self.block_hasher = BlockHasher(count=self.args.count, bs=self.args.block_size, skip=self.args.skip)
 
-    def get_parser(self):
+    def get_parser(self) -> argparse.ArgumentParser:
 
         parser = super(ZfsCheck, self).get_parser()
 
@@ -50,7 +52,7 @@ class ZfsCheck(CliBase):
 
         return parser
 
-    def parse_args(self, argv):
+    def parse_args(self, argv: list[str]) -> argparse.Namespace:
         args = super(ZfsCheck, self).parse_args(argv)
 
         if args.test:
@@ -69,21 +71,14 @@ class ZfsCheck(CliBase):
 
         return args
 
-    def prepare_zfs_filesystem(self, snapshot):
-        """
-        :type snapshot: ZfsSnapshot
-        :rtype: str
-        """
+    def prepare_zfs_filesystem(self, snapshot: ZfsSnapshot) -> str:
         mnt = "/tmp/" + tmp_name()
         self.debug("Create temporary mount point {}".format(mnt))
         self.node.run(["mkdir", mnt])
         snapshot.mount(mnt)
         return mnt
 
-    def cleanup_zfs_filesystem(self, snapshot):
-        """
-        :type snapshot: ZfsSnapshot
-        """
+    def cleanup_zfs_filesystem(self, snapshot: ZfsSnapshot) -> None:
         mnt = "/tmp/" + tmp_name()
         try:
             snapshot.unmount(mnt)
@@ -94,11 +89,8 @@ class ZfsCheck(CliBase):
 
     # NOTE: https://www.google.com/search?q=Mount+Path+Limit+freebsd
     # Freebsd has limitations regarding path length, so we have to clone it so the part stays sort
-    def prepare_zfs_volume(self, snapshot):
-        """clone volume, waits and tries to findout /dev path to the volume, in a compatible way. (linux/freebsd/smartos)
-        :type snapshot: ZfsSnapshot
-        :rtype: str
-        """
+    def prepare_zfs_volume(self, snapshot: ZfsSnapshot) -> str:
+        """clone volume, waits and tries to findout /dev path to the volume, in a compatible way. (linux/freebsd/smartos)"""
 
         clone_name = get_tmp_clone_name(snapshot)
         clone = snapshot.clone(clone_name)
@@ -127,41 +119,45 @@ class ZfsCheck(CliBase):
             "Timeout while waiting for /dev entry to appear. (looking in: {}). Hint: did you forget to load the encryption key?".format(
                 locations)))
 
-    def cleanup_zfs_volume(self, snapshot):
-        """destroys temporary volume snapshot
-                :type snapshot: ZfsSnapshot
-
-        """
+    def cleanup_zfs_volume(self, snapshot: ZfsSnapshot) -> None:
+        """destroys temporary volume snapshot"""
         clone_name = get_tmp_clone_name(snapshot)
         clone = snapshot.zfs_node.get_container(clone_name)
         clone.destroy()
 
     # NOTE: these use "yield from", because that also closes the inner generator (and its open file) on python 3.12.3. See
     # TreeHasher.
-    def generate_tree_hashes(self, prepared_target):
+    def generate_tree_hashes(self, prepared_target: str) -> Generator[tuple[str, int, str], None, None]:
 
         tree_hasher = TreeHasher(self.block_hasher)
         self.debug("Hashing tree: {}".format(prepared_target))
         yield from tree_hasher.generate(prepared_target)
 
-    def generate_tree_compare(self, prepared_target, input_generator=None):
+    def generate_tree_compare(self, prepared_target: str,
+                              input_generator: Iterable[tuple[str, int | str, str]] | None = None
+                              ) -> Generator[tuple[str, int | str, str, str], None, None]:
 
         tree_hasher = TreeHasher(self.block_hasher)
         self.debug("Comparing tree: {}".format(prepared_target))
         yield from tree_hasher.compare(prepared_target, input_generator)
 
-    def generate_file_hashes(self, prepared_target):
+    def generate_file_hashes(self, prepared_target: str) -> Generator[tuple[int, str], None, None]:
 
         self.debug("Hashing file: {}".format(prepared_target))
         yield from self.block_hasher.generate(prepared_target)
 
-    def generate_file_compare(self, prepared_target, input_generator=None):
+    def generate_file_compare(self, prepared_target: str,
+                              input_generator: Iterable[tuple[int | str, str]] | None = None
+                              ) -> Generator[tuple[int | str, str, str], None, None]:
 
         self.debug("Comparing file: {}".format(prepared_target))
         yield from self.block_hasher.compare(prepared_target, input_generator)
 
-    def generate_input(self):
-        """parse input lines and yield items to use in compare functions"""
+    def generate_input(self) -> Generator[Any, None, None]:
+        """parse input lines and yield items to use in compare functions
+
+        Each item is a list of strings: 2 fields for a file or device, 3 fields for a tree.
+        """
 
         if self.args.check is True:
             input_fh = sys.stdin
@@ -195,7 +191,7 @@ class ZfsCheck(CliBase):
 
         self.verbose("Checked {} hashes (skipped {})".format(progress_checked, progress_skipped))
 
-    def print_hashes(self, hash_generator):
+    def print_hashes(self, hash_generator: Iterable[tuple[int, str] | tuple[str, int, str]]) -> int:
         """prints hashes that are yielded by the specified hash_generator"""
 
         last_progress_time = time.time()
@@ -220,7 +216,7 @@ class ZfsCheck(CliBase):
 
         return 0
 
-    def print_errors(self, compare_generator):
+    def print_errors(self, compare_generator: Iterable[tuple[int | str, str, str] | tuple[str, int | str, str, str]]) -> int:
         """prints errors that are yielded by the specified compare_generator"""
         errors = 0
         for i in compare_generator:
@@ -240,7 +236,7 @@ class ZfsCheck(CliBase):
 
         return errors
 
-    def prepare_target(self):
+    def prepare_target(self) -> str:
 
         if "@" in self.args.target:
             # zfs snapshot
@@ -257,7 +253,7 @@ class ZfsCheck(CliBase):
                 raise Exception("Unknown dataset type")
         return self.args.target
 
-    def cleanup_target(self):
+    def cleanup_target(self) -> None:
         if "@" in self.args.target:
             # zfs snapshot
             snapshot = self.node.get_snapshot(self.args.target)
@@ -271,10 +267,10 @@ class ZfsCheck(CliBase):
             elif dataset_type == 'filesystem':
                 self.cleanup_zfs_filesystem(snapshot)
 
-    def run(self):
+    def run(self) -> int:
 
-        compare_generator = None
-        hash_generator = None
+        compare_generator: Generator[Any, None, None] | None = None
+        hash_generator: Generator[Any, None, None] | None = None
         try:
             prepared_target = self.prepare_target()
             is_dir = os.path.isdir(prepared_target)
@@ -319,7 +315,7 @@ class ZfsCheck(CliBase):
         return errors
 
 
-def cli():
+def cli() -> None:
     import sys
     signal(SIGPIPE, sigpipe_handler)
     failed = ZfsCheck(sys.argv[1:], False).run()

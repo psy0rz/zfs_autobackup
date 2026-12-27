@@ -1,6 +1,9 @@
+from __future__ import annotations
+
 import argparse
 import re
 import sys
+from typing import Pattern
 
 from .CliBase import CliBase
 from .util import datetime_now
@@ -9,16 +12,16 @@ from .util import datetime_now
 class ZfsAuto(CliBase):
     """Common Base class for ZfsAutobackup and ZfsAutoverify ."""
 
-    def __init__(self, argv, print_arguments=True):
+    def __init__(self, argv: list[str], print_arguments: bool = True) -> None:
 
-        self.hold_name = None
-        self.snapshot_time_format = None
-        self.property_name = None
-        self.exclude_paths = None
+        self.hold_name: str | None = None
+        self.snapshot_time_format: str | None = None
+        self.property_name: str | None = None
+        self.exclude_paths: list[str] | None = None
 
         super(ZfsAuto, self).__init__(argv, print_arguments)
 
-    def parse_args(self, argv):
+    def parse_args(self, argv: list[str]) -> argparse.Namespace:
         """parse common arguments, setup logging, check and adjust parameters"""
 
         args = super(ZfsAuto, self).parse_args(argv)
@@ -96,7 +99,7 @@ class ZfsAuto(CliBase):
 
         return args
 
-    def get_parser(self):
+    def get_parser(self) -> argparse.ArgumentParser:
 
         parser = super(ZfsAuto, self).get_parser()
 
@@ -143,7 +146,7 @@ class ZfsAuto(CliBase):
         group.add_argument('--exclude-received', action='store_true', help=argparse.SUPPRESS)
 
 
-        def regex_argument_type(input_line):
+        def regex_argument_type(input_line: str) -> Pattern[str]:
             """Parses regex arguments into re.Pattern objects"""
             try:
                 return re.compile(input_line)
@@ -155,7 +158,7 @@ class ZfsAuto(CliBase):
 
         return parser
 
-    def print_error_sources(self):
+    def print_error_sources(self) -> None:
         self.error(
             "No source filesystems selected, please do a 'zfs set {}=true' on the source datasets "
             "you want to select.".format(self.property_name))

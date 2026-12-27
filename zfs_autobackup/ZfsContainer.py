@@ -1,10 +1,14 @@
-from typing import cast
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, cast
 
 from .ZfsBookmark import ZfsBookmark
 from .ZfsDataset import ZfsDataset
 from .ZfsPointInTime import ZfsPointInTime
 from .ZfsSnapshot import ZfsSnapshot
 
+if TYPE_CHECKING:
+    from .ZfsNode import ZfsNode
 
 
 
@@ -12,14 +16,14 @@ from .ZfsSnapshot import ZfsSnapshot
 class ZfsContainer(ZfsDataset):
     """Either a ZFS Filesystem or ZFS Dataset"""
 
-    def __init__(self, zfs_node, name, force_exists=None):
+    def __init__(self, zfs_node: ZfsNode, name: str, force_exists: bool | None = None) -> None:
 
         super().__init__(zfs_node, name, force_exists=force_exists)
 
-        self._written_since_ours = None  # type: None|int
-        self._recursive_datasets = None  # type: None|list[ZfsContainer]
-        self._datasets = None  # type: None|list[ZfsContainer]
-        self._snapshots_bookmarks = None  # type: None|list[ZfsSnapshot|ZfsBookmark]
+        self._written_since_ours: int | None = None
+        self._recursive_datasets: list[ZfsContainer] | None = None
+        self._datasets: list[ZfsContainer] | None = None
+        self._snapshots_bookmarks: list[ZfsSnapshot | ZfsBookmark] | None = None
 
 
     # def __str__(self):
@@ -29,30 +33,23 @@ class ZfsContainer(ZfsDataset):
 
 
     @property
-    def parent(self):
-        """get parent dataset
-
-        :rtype: ZfsContainer | None
-        """
+    def parent(self) -> ZfsContainer | None:
+        """get parent dataset"""
         stripped = self.rstrip_path(1)
         if stripped:
             return self.zfs_node.get_container(stripped)
         else:
             return None
 
-    def map_to_target_path(self, target_path, strip_path):
-        """Map this dataset's name to a target path by stripping strip_path components and prepending target_path.
-        :type target_path: str
-        :type strip_path: int
-        :rtype: str
-        """
+    def map_to_target_path(self, target_path: str, strip_path: int) -> str:
+        """Map this dataset's name to a target path by stripping strip_path components and prepending target_path."""
         stripped = self.lstrip_path(strip_path)
         if stripped:
             return target_path + "/" + stripped
         else:
             return target_path
 
-    def invalidate_cache(self):
+    def invalidate_cache(self) -> None:
         super().invalidate_cache()
         self._written_since_ours = None
         self._recursive_datasets = None
@@ -60,10 +57,8 @@ class ZfsContainer(ZfsDataset):
         self._snapshots_bookmarks = None
 
     @property
-    def snapshots(self):
-        """get all snapshots of this dataset
-        :rtype: list[ZfsSnapshot]
-        """
+    def snapshots(self) -> list[ZfsSnapshot]:
+        """get all snapshots of this dataset"""
         ret = []
 
         for snapshot in self.snapshots_bookmarks:
@@ -74,12 +69,8 @@ class ZfsContainer(ZfsDataset):
         return ret
 
     @property
-    def bookmarks(self):
-        """get all bookmarks of this dataset
-        Args:
-
-            :rtype: list[ZfsBookmark]
-        """
+    def bookmarks(self) -> list[ZfsBookmark]:
+        """get all bookmarks of this dataset"""
 
         ret = []
 
@@ -90,10 +81,8 @@ class ZfsContainer(ZfsDataset):
         return ret
 
     @property
-    def snapshots_bookmarks(self):
-        """get all snapshots and bookmarks of this dataset (ordered by createtxg, so its suitable to determine incremental zfs send order)
-        :rtype: list[ZfsSnapshot|ZfsBookmark]
-        """
+    def snapshots_bookmarks(self) -> list[ZfsSnapshot | ZfsBookmark]:
+        """get all snapshots and bookmarks of this dataset (ordered by createtxg, so its suitable to determine incremental zfs send order)"""
 
         # cached?
         if self._snapshots_bookmarks is None:
@@ -105,21 +94,18 @@ class ZfsContainer(ZfsDataset):
             ]
 
             names = cast("list[str]", self.zfs_node.run(cmd=cmd, readonly=True))
-            self._snapshots_bookmarks = cast("list[ZfsSnapshot|ZfsBookmark]",
+            self._snapshots_bookmarks = cast("list[ZfsSnapshot | ZfsBookmark]",
                                              self.zfs_node.get_datasets(names, force_exists=True))
 
         return self._snapshots_bookmarks
 
-    def find_incompatible_snapshots(self, target_common_snapshot, raw):
+    def find_incompatible_snapshots(self, target_common_snapshot: ZfsSnapshot | None, raw: bool
+                                    ) -> list[ZfsSnapshot]:
         """returns a list[snapshots] that is incompatible for a zfs recv onto
         the common_snapshot. all direct followup snapshots with written=0 are
         compatible.
 
         in raw-mode nothing is compatible. issue #219
-
-        Args:
-            :type target_common_snapshot: ZfsSnapshot
-            :type raw: bool
         """
 
         ret = []
@@ -141,10 +127,8 @@ class ZfsContainer(ZfsDataset):
         return ret
 
     @property
-    def written_since_ours(self):
-        """get number of bytes written since our last snapshot
-        :rtype: int
-        """
+    def written_since_ours(self) -> int:
+        """get number of bytes written since our last snapshot"""
 
         if self._written_since_ours is None:
             latest_snapshot = self.our_snapshots[-1]
@@ -158,12 +142,8 @@ class ZfsContainer(ZfsDataset):
 
         return self._written_since_ours
 
-    def is_changed(self, min_changed_bytes=1):
-        """dataset is changed since ANY latest snapshot ?
-
-        Args:
-            :type min_changed_bytes: int
-        """
+    def is_changed(self, min_changed_bytes: int = 1) -> bool:
+        """dataset is changed since ANY latest snapshot ?"""
         self.debug("Checking if dataset is changed {} or more bytes".format(min_changed_bytes))
 
         if min_changed_bytes == 0:
@@ -174,12 +154,8 @@ class ZfsContainer(ZfsDataset):
         else:
             return True
 
-    def is_changed_ours(self, min_changed_bytes=1):
-        """dataset is changed since OUR latest snapshot?
-
-        Args:
-            :type min_changed_bytes: int
-        """
+    def is_changed_ours(self, min_changed_bytes: int = 1) -> bool:
+        """dataset is changed since OUR latest snapshot?"""
 
         if min_changed_bytes == 0:
             return True
@@ -193,15 +169,11 @@ class ZfsContainer(ZfsDataset):
 
         return True
 
-    def find_snapshot(self, snapshot_name):
+    def find_snapshot(self, snapshot_name: str | ZfsPointInTime | None) -> ZfsSnapshot | None:
         """find snapshot by snapshot name (can be a suffix or a different
         ZfsSnapshot) Returns None if it can't find it.
 
         Note that matches with our own snapshots will be done tagless.
-
-        Args:
-            :rtype: ZfsSnapshot|None
-            :type snapshot_name: str|ZfsPointInTime|None
         """
 
         if snapshot_name is None:
@@ -218,13 +190,8 @@ class ZfsContainer(ZfsDataset):
 
         return None
 
-    def find_next_snapshot(self, snapshot_bookmark):
-        """find next snapshot in this dataset, according to snapshot or bookmark. None if it doesn't exist
-        Args:
-            :type snapshot_bookmark: ZfsSnapshot|ZfsBookmark
-            :rtype: ZfsSnapshot|None
-
-        """
+    def find_next_snapshot(self, snapshot_bookmark: ZfsSnapshot | ZfsBookmark) -> ZfsSnapshot | None:
+        """find next snapshot in this dataset, according to snapshot or bookmark. None if it doesn't exist"""
 
         found = False
         for snapshot in self.snapshots_bookmarks:
@@ -236,7 +203,7 @@ class ZfsContainer(ZfsDataset):
 
         return None
 
-    def automount(self):
+    def automount(self) -> None:
         """Mount the dataset as if one did a zfs mount -a, but only for this dataset
         Failure to mount doesn't result in an exception, but outputs errors to STDERR.
 
@@ -262,15 +229,13 @@ class ZfsContainer(ZfsDataset):
         self.zfs_node.run(["zfs", "mount", self.name], valid_exitcodes=[0, 1])
 
     @property
-    def partial_receive_dataset(self):
+    def partial_receive_dataset(self) -> ZfsContainer:
         """The hidden dataset that zfs uses for an interrupted receive. It only exists if we already existed before that
         receive, otherwise zfs stores the partial data in this dataset itself.
-
-        :rtype: ZfsContainer
         """
         return self.zfs_node.get_container(self.name + "/%recv")
 
-    def abort_resume(self):
+    def abort_resume(self) -> None:
         """abort current resume state. If this dataset was created by the aborted transfer, zfs removes it."""
         self.debug("Aborting resume")
         self.zfs_node.run(["zfs", "recv", "-A", self.name])
@@ -286,7 +251,7 @@ class ZfsContainer(ZfsDataset):
             # snapshots it always still exists)
             self.invalidate_cache()
 
-    def rollback(self):
+    def rollback(self) -> None:
         """rollback to latest existing snapshot on this dataset. does nothing if there is none, or if the
         dataset doesnt exist (yet)"""
 
@@ -298,18 +263,14 @@ class ZfsContainer(ZfsDataset):
                 snapshot.rollback()
                 return
 
-    def thin_list(self, keeps=None, ignores=None):
+    def thin_list(self, keeps: list[ZfsSnapshot] | None = None, ignores: list[ZfsSnapshot] | None = None
+                  ) -> tuple[list[ZfsSnapshot], list[ZfsSnapshot]]:
         """determines list[snapshots] that should be kept or deleted based on
         the thinning schedule. cull the herd!
 
-        returns: ( keeps, obsoletes )
-
-        Args:
-            :param keeps: list[snapshots] to always keep (usually the last)
-            :param ignores: snapshots to completely ignore (usually incompatible target snapshots that are going to be destroyed anyway)
-            :type keeps: list[ZfsSnapshot]
-            :type ignores: list[ZfsSnapshot]
-            :rtype: tuple[list[ZfsSnapshot], list[ZfsSnapshot]]
+        :param keeps: list[snapshots] to always keep (usually the last)
+        :param ignores: snapshots to completely ignore (usually incompatible target snapshots that are going to be destroyed anyway)
+        :return: ( keeps, obsoletes )
         """
 
         if ignores is None:
@@ -321,12 +282,8 @@ class ZfsContainer(ZfsDataset):
 
         return self.zfs_node.thin_list(snapshots, keep_snapshots=keeps)
 
-    def thin(self, skip_holds=False):
-        """destroys snapshots according to thin_list, except last snapshot
-
-        Args:
-            :type skip_holds: bool
-        """
+    def thin(self, skip_holds: bool = False) -> None:
+        """destroys snapshots according to thin_list, except last snapshot"""
 
         (keeps, obsoletes) = self.thin_list(keeps=self.our_snapshots[-1:])
         for obsolete in obsoletes:
@@ -337,13 +294,8 @@ class ZfsContainer(ZfsDataset):
                 self.snapshots_bookmarks.remove(obsolete)
 
     @property
-    def recursive_datasets(self, types="filesystem,volume"):
-        """get all (non-snapshot) datasets recursively under us
-
-        Args:
-            :type types: str
-            :rtype: list[ZfsContainer]
-        """
+    def recursive_datasets(self, types: str = "filesystem,volume") -> list[ZfsContainer]:
+        """get all (non-snapshot) datasets recursively under us"""
 
         if self._recursive_datasets is None:
             self.debug("Getting all recursive datasets under us")
@@ -358,14 +310,8 @@ class ZfsContainer(ZfsDataset):
         return self._recursive_datasets
 
     @property
-    def datasets(self, types="filesystem,volume"):
-        """get all (non-snapshot) datasets directly under us
-
-        Args:
-            :type types: str
-            :rtype: list[ZfsContainer]
-
-        """
+    def datasets(self, types: str = "filesystem,volume") -> list[ZfsContainer]:
+        """get all (non-snapshot) datasets directly under us"""
 
         if self._datasets is None:
             self.debug("Getting all datasets under us")
@@ -379,13 +325,8 @@ class ZfsContainer(ZfsDataset):
 
         return self._datasets
 
-    def create_filesystem(self, parents=False, unmountable=True):
-        """create this container as a filesystem
-
-        Args:
-            :type parents: bool
-            :type unmountable: bool
-        """
+    def create_filesystem(self, parents: bool = False, unmountable: bool = True) -> None:
+        """create this container as a filesystem"""
 
         # recurse up
         parent = self.parent
@@ -406,12 +347,8 @@ class ZfsContainer(ZfsDataset):
             self._snapshots_bookmarks=[]
             self.simulate_properties()
 
-    def cache_snapshot_bookmark(self, snapshot, force=False):
-        """Update our snapshot and bookmark cache (if we have any). Use force if you want to force the caching, potentially triggering a zfs list
-        Args:
-            :type snapshot: ZfsSnapshot|ZfsBookmark
-            :type force: bool
-        """
+    def cache_snapshot_bookmark(self, snapshot: ZfsSnapshot | ZfsBookmark, force: bool = False) -> None:
+        """Update our snapshot and bookmark cache (if we have any). Use force if you want to force the caching, potentially triggering a zfs list"""
 
         if force:
             self.snapshots_bookmarks.append(snapshot)
@@ -420,7 +357,7 @@ class ZfsContainer(ZfsDataset):
             self._snapshots_bookmarks.append(snapshot)
 
     @property
-    def our_snapshots(self):
+    def our_snapshots(self) -> list[ZfsSnapshot]:
         """get list[snapshots] creates by us of this dataset"""
         ret = []
 
@@ -430,12 +367,8 @@ class ZfsContainer(ZfsDataset):
 
         return ret
 
-    def find_guid_bookmark_snapshot(self, guid):
-        """find the first bookmark or snapshot that matches, prefers bookmarks.
-            Args:
-            :type guid:str
-            :rtype: ZfsBookmark|ZfsSnapshot|None
-        """
+    def find_guid_bookmark_snapshot(self, guid: str) -> ZfsBookmark | ZfsSnapshot | None:
+        """find the first bookmark or snapshot that matches, prefers bookmarks."""
         # Since this is slower, we only use it if the name matching with find_snapshot and find_bookmark doesn work.
 
         for bookmark in self.bookmarks:
@@ -448,17 +381,13 @@ class ZfsContainer(ZfsDataset):
 
         return None
 
-    def find_bookmark(self, snapshot_bookmark, preferred_tag):
+    def find_bookmark(self, snapshot_bookmark: str | ZfsBookmark | ZfsSnapshot | None, preferred_tag: str
+                      ) -> ZfsBookmark | None:
         """find bookmark by bookmark name (can be a suffix or a different
         ZfsSnapshot or ZfsBookmark) Returns None if it can't find it.
 
         We try to find the bookmark with the preferred tag (which is usually a target path guid, to prevent conflicting bookmarks by multiple sends)
         If that fails, we return any bookmark that matches (and ignore the tag)
-
-        Args:
-            :rtype: ZfsBookmark|None
-            :type snapshot_bookmark: str|ZfsBookmark|ZfsSnapshot|None
-            :type preferred_tag: str
         """
 
         if snapshot_bookmark is None:
@@ -479,24 +408,17 @@ class ZfsContainer(ZfsDataset):
 
         return None
 
-    def find_exact_bookmark(self, bookmark_name):
-        """find exact bookmark name, or retruns none
-
-        :rtype: ZfsBookmark|None
-        """
+    def find_exact_bookmark(self, bookmark_name: str) -> ZfsBookmark | None:
+        """find exact bookmark name, or retruns none"""
 
         for snapshot_bookmark in self.bookmarks:
             if snapshot_bookmark.name == bookmark_name:
                 return snapshot_bookmark
         return None
 
-    def find_snapshot_index(self, snapshot):
+    def find_snapshot_index(self, snapshot: str | ZfsSnapshot) -> int | None:
         """find exact snapshot index by snapshot (can be a snapshot_name or
         ZfsSnapshot)
-
-        Args:
-            :type snapshot: str or ZfsSnapshot
-            :rtype: int|None
         """
 
         if not isinstance(snapshot, ZfsDataset):
@@ -512,18 +434,14 @@ class ZfsContainer(ZfsDataset):
 
         return None
 
-    def find_common_snapshot(self, target_dataset, guid_check, bookmark_tag):
+    def find_common_snapshot(self, target_dataset: ZfsContainer, guid_check: bool, bookmark_tag: str
+                             ) -> tuple[ZfsSnapshot | ZfsBookmark, ZfsSnapshot] | tuple[None, None]:
         """find latest common snapshot/bookmark between us and target returns None if its
         an initial transfer.
 
         On the source it prefers the specified bookmark_name
 
-        Args:
-            :rtype: tuple[ZfsSnapshot|ZfsBookmark, ZfsSnapshot] | tuple[None,None]
-            :returns: (source_common_snapshot, target_common_snapshot)
-            :type guid_check: bool
-            :type target_dataset: ZfsContainer
-            :type bookmark_tag: str
+        :return: (source_common_snapshot, target_common_snapshot)
         """
 
         for target_snapshot in reversed(target_dataset.snapshots):
@@ -553,20 +471,14 @@ class ZfsContainer(ZfsDataset):
 
         return None, None
 
-    def is_selected(self, value, source, inherited,  exclude_paths, exclude_unchanged):
+    def is_selected(self, value: str, source: str, inherited: bool, exclude_paths: list[str], exclude_unchanged: int
+                    ) -> bool | None:
         """determine if dataset should be selected for backup (called from
         ZfsNode)
 
-        Args:
-            :type exclude_paths: list[str]
-            :type value: str
-            :type source: str
-            :type inherited: bool
-            :type exclude_unchanged: int
-
-            :param value: Value of the zfs property ("false"/"true"/"child"/parent/"-")
-            :param source: Source of the zfs property ("local"/"received", "-")
-            :param inherited: True of the value/source was inherited from a higher dataset.
+        :param value: Value of the zfs property ("false"/"true"/"child"/parent/"-")
+        :param source: Source of the zfs property ("local"/"received", "-")
+        :param inherited: True of the value/source was inherited from a higher dataset.
 
         Returns: True : Selected
                  False: Excluded
@@ -618,17 +530,14 @@ class ZfsContainer(ZfsDataset):
         self.verbose("Selected")
         return True
 
-    def destroy(self, fail_exception=False, **kwargs):
+    def destroy(self, fail_exception: bool = False, **kwargs: Any) -> bool:
 
         self.verbose("Destroying")
         return super().destroy(fail_exception=fail_exception)
 
     @property
-    def origin(self):
-        """The origin snapshot of this clone, or None if this dataset is not a clone or the origin cannot be parsed.
-
-        :rtype: ZfsSnapshot|None
-        """
+    def origin(self) -> ZfsSnapshot | None:
+        """The origin snapshot of this clone, or None if this dataset is not a clone or the origin cannot be parsed."""
 
         origin = self.properties.get('origin', '-')
         if origin == '-':

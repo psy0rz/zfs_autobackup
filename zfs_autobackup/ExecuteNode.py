@@ -1,6 +1,10 @@
+from __future__ import annotations
+
 import os
 import select
 import subprocess
+from typing import Any, Callable, List, Sequence, Union, cast
+
 from .CmdPipe import CmdPipe, CmdItem
 from .LogStub import LogStub
 
@@ -8,6 +12,13 @@ try:
     from shlex import quote as cmd_quote
 except ImportError:
     from pipes import quote as cmd_quote
+
+
+# one part of a command: a string, or ExecuteNode.PIPE
+CommandPart = Union[str, int]
+
+# output of a command: a list of lines, or with tab_split a list of fields for each line
+OutputLines = Union[List[str], List[List[str]]]
 
 
 class ExecuteError(Exception):
@@ -19,7 +30,8 @@ class ExecuteNode(LogStub):
 
     PIPE = 1
 
-    def __init__(self, ssh_config=None, ssh_to=None, readonly=False, debug_output=False):
+    def __init__(self, ssh_config: str | None = None, ssh_to: str | None = None, readonly: bool = False,
+                 debug_output: bool = False) -> None:
         """ssh_config: custom ssh config
            ssh_to: server you want to ssh to. none means local
            readonly: only execute commands that don't make any changes (useful for testing-runs)
@@ -31,35 +43,35 @@ class ExecuteNode(LogStub):
         self.readonly = readonly
         self.debug_output = debug_output
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         if self.ssh_to is None:
             return "(local)"
         else:
             return self.ssh_to
 
-    def _parse_stdout(self, line):
+    def _parse_stdout(self, line: str) -> None:
         """parse stdout. can be overridden in subclass"""
         if self.debug_output:
             self.debug("STDOUT > " + line.rstrip())
 
-    def _parse_stderr(self, line, hide_errors):
+    def _parse_stderr(self, line: str, hide_errors: bool) -> None:
         """parse stderr. can be overridden in subclass"""
         if hide_errors:
             self.debug("STDERR > " + line.rstrip())
         else:
             self.error("STDERR > " + line.rstrip())
 
-    def _quote(self, cmd):
+    def _quote(self, cmd: CommandPart) -> str:
         """return quoted version of command. if it has value PIPE it will add an actual | """
         if cmd == self.PIPE:
             return ('|')
         else:
-            return cmd_quote(cmd)
+            return cmd_quote(cast("str", cmd))
 
-    def _shell_cmd(self, cmd, cwd):
+    def _shell_cmd(self, cmd: Sequence[CommandPart], cwd: str | None) -> list[str]:
         """prefix specified ssh shell to command and escape shell characters"""
 
-        ret = []
+        ret: list[str] = []
 
         # add remote shell
         if not self.is_local():
@@ -85,11 +97,13 @@ class ExecuteNode(LogStub):
 
         return ret
 
-    def is_local(self):
+    def is_local(self) -> bool:
         return self.ssh_to is None
 
-    def run(self, cmd, inp=None, tab_split=False, valid_exitcodes=None, readonly=False, hide_errors=False,
-            return_stderr=False, pipe=False, return_all=False, cwd=None):
+    def run(self, cmd: Sequence[CommandPart], inp: CmdPipe | str | None = None, tab_split: bool = False,
+            valid_exitcodes: list[int] | None = None, readonly: bool = False, hide_errors: bool = False,
+            return_stderr: bool = False, pipe: bool = False, return_all: bool = False, cwd: str | None = None
+            ) -> OutputLines | tuple[OutputLines, OutputLines] | tuple[OutputLines, OutputLines, int | None] | CmdPipe:
         """run a command on the node , checks output and parses/handle output and returns it
 
         Takes care of proper quoting/escaping/ssh and logging of stdout/err/exit codes.
@@ -100,10 +114,8 @@ class ExecuteNode(LogStub):
         :param cmd: the actual command, should be a list, where the first item is the command
                     and the rest are parameters. use ExecuteNode.PIPE to add an unescaped |
                     (if you want to use system piping instead of python piping)
-        :type cmd: list[str|ExecuteNode.PIPE]
         :param pipe: return CmdPipe instead of executing it. (pipe this into another run() command via inp=...)
         :param inp: Can be None, a string or a CmdPipe that was previously returned.
-        :type inp: CmdPipe | str | None
         :param tab_split: split tabbed files in output into a list
         :param valid_exitcodes: list of valid exit codes for this command. Use [] to accept all exit codes. Default [0]
         :param readonly: make this True if the command doesn't make any changes and is safe to execute in testmode
@@ -111,8 +123,6 @@ class ExecuteNode(LogStub):
         :param return_stderr: return both stdout and stderr as a tuple. (normally only returns stdout)
         :param return_all: return both stdout and stderr and exit_code as a tuple. (normally only returns stdout)
         :param cwd: Change current working directory before executing command.
-        :rtype: list[str] | tuple[list[str], list[str]] | tuple[list[str], list[str], int] | CmdPipe
-
         """
 
         # create new pipe?
@@ -123,10 +133,10 @@ class ExecuteNode(LogStub):
             cmd_pipe = inp
 
         # stderr parser
-        error_lines = []
+        error_lines: list[Any] = []
         returned_exit_code = None
 
-        def stderr_handler(line):
+        def stderr_handler(line: str) -> None:
             if tab_split:
                 error_lines.append(line.rstrip().split('\t'))
             else:
@@ -137,7 +147,7 @@ class ExecuteNode(LogStub):
         if valid_exitcodes is None:
             valid_exitcodes = [0]
 
-        def exit_handler(exit_code):
+        def exit_handler(exit_code: int) -> bool:
             if self.debug_output:
                 self.debug("EXIT   > {}".format(exit_code))
 
@@ -149,14 +159,14 @@ class ExecuteNode(LogStub):
             return True
 
         # stdout parser
-        output_lines = []
+        output_lines: list[Any] = []
 
         if pipe:
             # dont specify output handler, so it will get piped to next process
             stdout_handler = None
         else:
             # handle output manually, dont pipe it
-            def stdout_handler(line):
+            def stdout_handler(line: str) -> None:
                 if tab_split:
                     output_lines.append(line.rstrip().split('\t'))
                 else:
@@ -188,8 +198,12 @@ class ExecuteNode(LogStub):
         else:
             return output_lines
 
-    def script(self, lines, inp=None, stdout_handler=None, stderr_handler=None, exit_handler=None, valid_exitcodes=None,
-               readonly=False, hide_errors=False, pipe=False):
+    def script(self, lines: list[str], inp: CmdPipe | str | None = None,
+               stdout_handler: Callable[[str], None] | None = None,
+               stderr_handler: Callable[[str], None] | None = None,
+               exit_handler: Callable[[int], Any] | None = None,
+               valid_exitcodes: list[int] | None = None,
+               readonly: bool = False, hide_errors: bool = False, pipe: bool = False) -> CmdPipe | bool:
         """Run a multiline script on the node.
 
         This is much more low level than run() and allows for finer grained control.
@@ -221,13 +235,13 @@ class ExecuteNode(LogStub):
         internal_stdout_handler = None
         if stdout_handler is not None:
             if self.debug_output:
-                def internal_stdout_handler(line):
+                def internal_stdout_handler(line: str) -> None:
                     self.debug("STDOUT > " + line.rstrip())
                     stdout_handler(line)
             else:
                 internal_stdout_handler = stdout_handler
 
-        def internal_stderr_handler(line):
+        def internal_stderr_handler(line: str) -> None:
             self._parse_stderr(line, hide_errors)
             if stderr_handler is not None:
                 stderr_handler(line)
@@ -236,7 +250,7 @@ class ExecuteNode(LogStub):
         if valid_exitcodes is None:
             valid_exitcodes = [0]
 
-        def internal_exit_handler(exit_code):
+        def internal_exit_handler(exit_code: int) -> bool:
             if self.debug_output:
                 self.debug("EXIT   > {}".format(exit_code))
 
@@ -250,7 +264,7 @@ class ExecuteNode(LogStub):
             return True
 
         # build command
-        cmd = []
+        cmd: list[str] = []
 
         # add remote shell
         if not self.is_local():

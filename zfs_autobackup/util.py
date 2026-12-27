@@ -1,11 +1,18 @@
 # NOTE: surprisingly sha1 in via python3 is faster than the native sha1sum utility, even in the way we use below!
+from __future__ import annotations
+
 import os
 import platform
 import sys
 from datetime import datetime, timezone
+from types import FrameType
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .ZfsSnapshot import ZfsSnapshot
 
 
-def tmp_name(suffix=""):
+def tmp_name(suffix: str = "") -> str:
     """create temporary name unique to this process and node. always retruns the same result during the same execution"""
 
     # we could use uuids but those are ugly and confusing
@@ -17,15 +24,12 @@ def tmp_name(suffix=""):
     return name
 
 
-def get_tmp_clone_name(snapshot):
-    """
-    :type snapshot: ZfsSnapshot
-    """
+def get_tmp_clone_name(snapshot: ZfsSnapshot) -> str:
     pool = snapshot.zfs_node.get_pool(snapshot)
     return pool.name + "/" + tmp_name()
 
 
-def output_redir():
+def output_redir() -> None:
     """use this after a BrokenPipeError to prevent further exceptions.
     Redirects stdout/err to /dev/null
     """
@@ -35,7 +39,7 @@ def output_redir():
     os.dup2(devnull, sys.stderr.fileno())
 
 
-def sigpipe_handler(sig, stack):
+def sigpipe_handler(sig: int, stack: FrameType | None) -> None:
     # redir output so we dont get more SIGPIPES during cleanup. (which my try to write to stdout)
     output_redir()
     # deb('redir')
@@ -58,10 +62,10 @@ def sigpipe_handler(sig, stack):
 # This function will be mocked during unit testing.
 
 
-datetime_now_mock = None
+datetime_now_mock: datetime | None = None
 
 
-def datetime_now(utc):
+def datetime_now(utc: bool) -> datetime:
     if datetime_now_mock is None:
         # NOTE: dont use utcnow(), it has no timezone so timestamp() would treat it as local time
         return (datetime.now(timezone.utc) if utc else datetime.now())

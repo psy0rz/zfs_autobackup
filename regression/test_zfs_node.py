@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime
 import time
 from pathlib import Path
+from typing import Iterator
 
 import pytest
 
@@ -28,7 +29,7 @@ def create_node(utc: bool = False, thinner: Thinner | None = None, ssh_to: str |
 
 
 @pytest.fixture(params=["UTC0", "EST5", "JST-9"])
-def system_timezone(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch):
+def system_timezone(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     with monkeypatch.context() as timezone_patch:
         timezone_patch.setenv("TZ", request.param)
         time.tzset()
