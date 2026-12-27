@@ -52,6 +52,15 @@ def test_hashes_from_stdin(capsys: pytest.CaptureFixture, tmp_path: Path, monkey
         1, ["Chunk 0 failed: {} {}".format(sha1(b"wrong"), sha1(b"correct"))])
 
 
+def test_input_lines_without_tab_are_ignored(capsys: pytest.CaptureFixture, tmp_path: Path):
+    file_path = tmp_path / "file"
+    file_path.write_bytes(b"correct")
+    hashes_path = tmp_path / "hashes"
+    hashes_path.write_text("some comment\n\n0\t{}\n".format(sha1(b"wrong")))
+    assert run_zfs_check(capsys, str(file_path), "--check=" + str(hashes_path)) == (
+        1, ["Chunk 0 failed: {} {}".format(sha1(b"wrong"), sha1(b"correct"))])
+
+
 def test_directory_with_skip(capsys: pytest.CaptureFixture, tmp_path: Path):
     """Skipping can be done while generating, and also while comparing with a complete list."""
     directory = tmp_path / "directory"

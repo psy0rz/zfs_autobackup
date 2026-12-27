@@ -1,6 +1,8 @@
 """Running commands locally and over ssh. These tests don't need ZFS, but they do need ssh access to localhost."""
 from __future__ import annotations
 
+import os
+import shutil
 import time
 from pathlib import Path
 
@@ -86,6 +88,23 @@ def test_readonly_node_only_runs_readonly_commands():
     assert node.run(["echo", "test"], readonly=True) == ["test"]
 
 
+def test_ssh_without_config_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Without --ssh-config, ssh uses the config of the user. We don't want to depend on that config or change it, so this
+    puts another ssh command in the PATH, that adds our own config."""
+    ssh_config_path = tmp_path / "ssh_config"
+    write_ssh_config(str(ssh_config_path))
+    ssh_wrapper_path = tmp_path / "ssh"
+    ssh_wrapper_path.write_text("#!/bin/sh\nexec {} -F {} \"$@\"\n".format(shutil.which("ssh"), ssh_config_path))
+    ssh_wrapper_path.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
+
+    node = ExecuteNode(ssh_to="localhost")
+    assert node.run(["echo", "test"]) == ["test"]
+    script_output = []
+    node.script(["echo test"], stdout_handler=script_output.append)
+    assert script_output == ["test"]
+
+
 # ---- pipes between nodes
 
 
@@ -119,6 +138,12 @@ def test_script(node: ExecuteNode):
                 stderr_handler=results.append, exit_handler=results.append, valid_exitcodes=[123])
     assert sorted(results[:2]) == ["line1", "line2"]
     assert results[2:] == [123]
+
+
+def test_script_without_debug_output():
+    script_output = []
+    ExecuteNode(debug_output=False).script(["echo line1", "echo line2"], stdout_handler=script_output.append)
+    assert script_output == ["line1", "line2"]
 
 
 def test_script_pipes(node: ExecuteNode):

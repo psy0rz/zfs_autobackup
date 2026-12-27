@@ -41,6 +41,19 @@ def test_missing_bookmark_falls_back_to_snapshot(env: ZfsTestEnvironment):
     assert env.source.bookmarks("data") == [1]
 
 
+def test_existing_bookmark_is_used_again(env: ZfsTestEnvironment):
+    """If the target dataset is gone, the same snapshot is sent again. Its bookmark already exists at that moment."""
+    env.source.create("data")
+    env.backup("--no-holds", at=0)
+    env.shell("zfs destroy -r " + env.target.name("data"))
+    assert env.source.bookmarks("data") == [0]
+
+    env.backup("--no-holds", "--allow-empty", at=1)
+
+    assert env.target.snapshots("data") == [0, 1]
+    assert env.source.bookmarks("data") == [1]
+
+
 def test_bookmark_of_another_snapshot_is_ignored(env: ZfsTestEnvironment):
     """The bookmark has the correct name, but it was made from another snapshot."""
     env.source.create("data")
