@@ -172,6 +172,20 @@ def test_snapshots_are_atomic_per_pool(env: ZfsTestEnvironment):
         assert pool.property("data1", "createtxg", at=0) == pool.property("data2", "createtxg", at=0)
 
 
+@pytest.mark.parametrize("ssh_options", [[], ["--ssh-source=localhost"]], ids=["local", "ssh"])
+def test_very_long_snapshot_command(env: ZfsTestEnvironment, ssh_options: list[str]):
+    """More than 128 KiB, normally because of more than 1000 datasets. (issue #285) Long properties are much faster."""
+    env.source.create("data1")
+    env.source.create("data2")
+    long_properties = ["test:property{}={}".format(number, "x" * 8000) for number in range(20)]
+
+    env.backup("--set-snapshot-properties=" + ",".join(long_properties), *ssh_options, send=False, at=0)
+
+    assert env.source.all_snapshots() == {"data1": [0], "data2": [0]}
+    assert env.source.property("data2", "test:property19", at=0) == "x" * 8000
+    assert env.source.property("data1", "createtxg", at=0) == env.source.property("data2", "createtxg", at=0)
+
+
 def test_no_snapshot_in_unchanged_pool(env: ZfsTestEnvironment):
     env.source.create("data")
     env.target.create("data", "-o", "autobackup:{}=true".format(env.backup_name))

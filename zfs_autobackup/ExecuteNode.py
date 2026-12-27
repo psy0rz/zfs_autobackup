@@ -37,6 +37,9 @@ class ExecuteNode(LogStub):
 
     PIPE = 1
 
+    # Linux refuses an argument of 128 KiB or more, and the command line for a shell or for ssh is only one argument.
+    MAX_COMMAND_LINE_BYTES = 100 * 1024
+
     def __init__(self, ssh_config: str | None = None, ssh_to: str | None = None, readonly: bool = False,
                  debug_output: bool = False) -> None:
         """ssh_config: custom ssh config
@@ -118,6 +121,8 @@ class ExecuteNode(LogStub):
         Either uses a local shell (sh -c) or remote shell (ssh) to execute the command.
         Therefore the command can have stuff like actual pipes in it, if you dont want to use pipe=True to pipe stuff.
 
+        If the command is too long for that, a shell reads it from stdin. (not possible in combination with inp or pipe)
+
         Exit code 255 of a remote command raises a SshError, also if all exit codes are accepted. (except with pipe=True)
         Its not allowed in valid_exitcodes. If the command itself can also return 255, then use a PIPE to cat to hide its
         exit code.
@@ -135,6 +140,15 @@ class ExecuteNode(LogStub):
         :param return_all: return both stdout and stderr and exit_code as a tuple. (normally only returns stdout)
         :param cwd: Change current working directory before executing command.
         """
+
+        shell_cmd = self._shell_cmd(cmd, cwd)
+        command_line = shell_cmd[-1]
+        # NOTE: only if its necessary, because the ssh server could be configured to only allow zfs commands
+        is_command_line_from_stdin = (len(command_line.encode('utf-8')) > self.MAX_COMMAND_LINE_BYTES
+                                      and inp is None and not pipe)
+        if is_command_line_from_stdin:
+            shell_cmd[-1] = "sh"
+            inp = command_line + "\n"
 
         # create new pipe?
         if not isinstance(inp, CmdPipe):
@@ -195,7 +209,7 @@ class ExecuteNode(LogStub):
                 self._parse_stdout(line)
 
         # add shell command and handlers to pipe
-        cmd_item = CmdItem(cmd=self._shell_cmd(cmd, cwd), readonly=readonly, stderr_handler=stderr_handler,
+        cmd_item = CmdItem(cmd=shell_cmd, readonly=readonly, stderr_handler=stderr_handler,
                            exit_handler=exit_handler, shell=self.is_local(), stdout_handler=stdout_handler)
         cmd_pipe.add(cmd_item)
 
@@ -207,6 +221,8 @@ class ExecuteNode(LogStub):
             self.debug("CMD    > {}".format(cmd_pipe))
         else:
             self.debug("CMDSKIP> {}".format(cmd_pipe))
+        if is_command_line_from_stdin:
+            self.debug("STDIN  > {}".format(command_line))
 
         # execute and calls handlers in CmdPipe
         if not cmd_pipe.execute():

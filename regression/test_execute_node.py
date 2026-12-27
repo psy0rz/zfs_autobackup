@@ -9,9 +9,12 @@ from pathlib import Path
 import pytest
 
 from regression.zfs_test_environment import write_ssh_config
-from zfs_autobackup.ExecuteNode import ExecuteError, ExecuteNode
+from zfs_autobackup.ExecuteNode import ExecuteError, ExecuteNode, SshError
 
 PIPE = ExecuteNode.PIPE
+
+# Together these are much more than the 128 KiB that Linux allows for one argument, and than the buffer of a pipe.
+MANY_ARGUMENTS = ["it's argument {}".format(number) for number in range(20000)]
 
 
 def create_node(node_type: str, tmp_path: Path) -> ExecuteNode:
@@ -52,6 +55,22 @@ def test_arguments_are_escaped(node: ExecuteNode):
     special_characters = "><`'\"@&$()$bla\\/.* !#test _+-={}[]|${bla} $bla"
     assert node.run(["echo", special_characters]) == [special_characters]
     assert node.run(["echo", "|"]) == ["|"]
+
+
+def test_very_long_command(node: ExecuteNode, tmp_path: Path):
+    assert node.run(["echo", *MANY_ARGUMENTS]) == [" ".join(MANY_ARGUMENTS)]
+    assert node.run(["echo", *MANY_ARGUMENTS, PIPE, "pwd"], cwd=str(tmp_path)) == [str(tmp_path)]
+    with pytest.raises(ExecuteError):
+        node.run(["false", *MANY_ARGUMENTS])
+
+
+def test_very_long_command_if_ssh_fails(tmp_path: Path):
+    """Ssh stops before it reads the command. This should not give a broken pipe, because that hides all our output."""
+    ssh_config_path = str(tmp_path / "ssh_config")
+    write_ssh_config(ssh_config_path, "Port 1")  # nothing listens there
+    node = ExecuteNode(ssh_to="localhost", ssh_config=ssh_config_path)
+    with pytest.raises(SshError):
+        node.run(["echo", *MANY_ARGUMENTS])
 
 
 def test_exit_codes(node: ExecuteNode):

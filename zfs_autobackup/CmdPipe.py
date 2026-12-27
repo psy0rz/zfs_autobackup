@@ -17,6 +17,7 @@ from __future__ import annotations
 import subprocess
 import os
 import select
+import tempfile
 from typing import IO, Callable
 
 try:
@@ -174,6 +175,12 @@ class CmdPipe:
 
         selectors: list[IO[bytes]] = []
         next_stdin: int | IO[bytes] = subprocess.PIPE  # means we write input via python instead of an actual system pipe
+        if self.inp is not None:
+            # NOTE: not via a pipe. If the process stops before it reads everything, we would get a SIGPIPE, and our
+            # handler for that hides all the output of the program.
+            next_stdin = tempfile.TemporaryFile()
+            next_stdin.write(self.inp.encode('utf-8'))
+            next_stdin.seek(0)
         first = True
         prev_item: CmdItem | None = None
 
@@ -182,7 +189,7 @@ class CmdPipe:
             # creates the actual subprocess via subprocess.popen
             item.create(next_stdin)
 
-            # we piped previous process? dont forget to close its stdout
+            # the new process has its own copy of the stdout of the previous process (or of the input file), so close ours
             if next_stdin != subprocess.PIPE:
                 next_stdin.close()
 
@@ -191,10 +198,9 @@ class CmdPipe:
 
             # we're the first process in the pipe
             if first:
-                if self.inp is not None:
-                    # write the input we have
-                    item.process.stdin.write(self.inp.encode('utf-8'))
-                item.process.stdin.close()
+                if self.inp is None:
+                    # there is no input, so don't let the process wait for it
+                    item.process.stdin.close()
                 first = False
 
             # manual stdout handling or pipe it to the next process?
