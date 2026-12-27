@@ -77,6 +77,49 @@ def test_snapshot_name_already_exists(env: ZfsTestEnvironment):
     assert env.source.snapshots("data") == [0]
 
 
+def test_snapshots_are_atomic_per_pool(env: ZfsTestEnvironment):
+    autobackup_property = "autobackup:{}=true".format(env.backup_name)
+    for dataset in ["data1", "data2"]:
+        env.source.create(dataset)
+        env.target.create(dataset, "-o", autobackup_property)
+
+    env.backup(send=False, at=0)
+
+    for pool in [env.source, env.target]:
+        assert pool.all_snapshots() == {"data1": [0], "data2": [0]}
+        # separate zfs snapshot commands never get the same transaction group
+        assert pool.property("data1", "createtxg", at=0) == pool.property("data2", "createtxg", at=0)
+
+
+def test_no_snapshot_in_unchanged_pool(env: ZfsTestEnvironment):
+    env.source.create("data")
+    env.target.create("data", "-o", "autobackup:{}=true".format(env.backup_name))
+    env.backup(send=False, at=0)
+
+    env.target.write("data")
+    env.backup(send=False, at=1)
+
+    assert env.source.snapshots("data") == [0]
+    assert env.target.snapshots("data") == [0, 1]
+
+
+def test_failed_snapshot_in_second_pool(env: ZfsTestEnvironment):
+    """The snapshots are only atomic per pool, so the snapshots of the first pool stay."""
+    autobackup_property = "autobackup:{}=true".format(env.backup_name)
+    env.source.create("data")
+    env.target.create("existing_snapshot", "-o", autobackup_property)
+    env.target.create("no_snapshot", "-o", autobackup_property)
+    env.target.snapshot("existing_snapshot", at=0)
+
+    env.backup("--allow-empty", send=False, at=0, fails=True)
+    assert env.source.all_snapshots() == {"data": [0]}
+    assert env.target.all_snapshots() == {"existing_snapshot": [0]}
+
+    env.backup("--allow-empty", send=False, at=1)
+    assert env.source.all_snapshots() == {"data": [0, 1]}
+    assert env.target.all_snapshots() == {"existing_snapshot": [0, 1], "no_snapshot": [1]}
+
+
 def test_selected_parent_without_snapshots(env: ZfsTestEnvironment):
     """There is nothing to send for the parent, but the child still needs it on the target."""
     env.source.create("parent")
