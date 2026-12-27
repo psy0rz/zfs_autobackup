@@ -103,3 +103,40 @@ jobs:
             export PATH="/opt/regression_venv/bin:$PATH"
             ./regression/run_tests
 
+
+  # Also in a virtual machine, in the same way as Debian.
+  freebsd-pytest:
+    strategy:
+      fail-fast: false
+      matrix:
+        release: [ "14.5", "15.2" ]
+
+    name: pytest freebsd-${{ matrix.release }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v3.5.0
+
+      - name: Regression test
+        uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915  # v1.6.1
+        with:
+          release: ${{ matrix.release }}
+          copyback: false
+          cache-after-prepare: true
+          prepare: |
+            set -e
+            export ASSUME_ALWAYS_YES=yes
+            pkg install python3 bash mbuffer lzop pigz liblz4
+            # pytest-cov needs sqlite3, which is a separate package for every python version
+            pkg install "py$(python3 -c 'import sys; print("%d%d" % sys.version_info[:2])')-sqlite3"
+            python3 -m venv /opt/regression_venv
+            /opt/regression_venv/bin/pip install colorama pytest pytest-xdist pytest-cov
+          run: |
+            set -e
+            kldload -n zfs
+            export PATH="/opt/regression_venv/bin:$PATH"
+            # measuring the coverage is slow here, and only the Ubuntu job reports it
+            ./regression/run_tests --no-cov
+

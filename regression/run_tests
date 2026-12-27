@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 # Run the pytest regression tests in parallel, on this machine. Arguments are passed to pytest:
 #   ./regression/run_tests -k test_incremental

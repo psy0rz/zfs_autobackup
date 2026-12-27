@@ -91,7 +91,8 @@ def test_readonly_node_only_runs_readonly_commands():
 
 def test_pipe_between_nodes(sending_node: ExecuteNode, receiving_node: ExecuteNode):
     pipe = sending_node.run(["head", "-c", "500000", "/dev/zero"], pipe=True)
-    assert receiving_node.run(["wc", "-c"], inp=pipe) == ["500000"]
+    [received_byte_count] = receiving_node.run(["wc", "-c"], inp=pipe)
+    assert int(received_byte_count) == 500000  # FreeBSD adds spaces
 
 
 def test_pipe_exit_codes(sending_node: ExecuteNode, receiving_node: ExecuteNode):

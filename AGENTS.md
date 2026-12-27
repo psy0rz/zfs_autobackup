@@ -35,6 +35,7 @@ sudo ./regression/run_tests                        # all tests, with coverage (C
 sudo ./regression/run_tests -k test_incremental    # one test
 sudo ./regression/run_tests -n 0                   # not parallel
 ./regression/run_tests_remote -k test_incremental  # the same, on the remote test machine (for example from macOS)
+TEST_HOST=root@freebsd-zfs ./regression/run_tests_remote --no-cov    # on the FreeBSD test machine
 python -m pytest regression/test_thinner.py        # without root and ZFS
 ```
 
