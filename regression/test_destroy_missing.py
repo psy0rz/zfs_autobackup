@@ -13,8 +13,50 @@ def test_destroy_missing_after_deadline(env: ZfsTestEnvironment):
     assert ": Waiting for deadline" in env.backup("--no-snapshot", "--destroy-missing=2d", at=6 * DAY)
     assert env.target.all_snapshots() == {"data": [0, 5 * DAY], "missing": [0, 5 * DAY]}
 
-    env.check_test_mode("--no-snapshot", "--destroy-missing=2d", at=8 * DAY)
     env.backup("--no-snapshot", "--destroy-missing=2d", at=8 * DAY)
+    assert env.target.datasets() == ["data"]
+
+
+def test_missing_dataset_is_thinned_first(env: ZfsTestEnvironment):
+    env.source.create("data")
+    env.source.create("missing")
+    for backup_time in [0, 1, 2]:
+        env.backup("--allow-empty", at=backup_time)
+    env.source.set_autobackup("missing", None)
+
+    # it should not try to destroy the thinned snapshots again
+    output = env.backup("--no-snapshot", "--keep-target=1", "--destroy-missing=0s", at=3)
+    assert "Error" not in output
+    assert env.target.datasets() == ["data"]
+
+
+def test_missing_dataset_with_a_partial_receive_is_kept(env: ZfsTestEnvironment):
+    """ZFS refuses to destroy it, until the partial receive is aborted."""
+    env.source.create("data")
+    env.source.create("missing")
+    env.backup(at=0)
+    env.leave_partial_receive("missing", at=1)
+    env.source.set_autobackup("missing", None)
+
+    assert "Error during --destroy-missing" in env.backup("--no-snapshot", "--destroy-missing=0s", at=2)
+    assert env.target.snapshots("missing") == [0]
+
+
+def test_missing_clone_is_destroyed_before_its_origin(env: ZfsTestEnvironment):
+    """Datasets are processed in alphabetical order, so sometimes this needs a second run."""
+    env.source.create("data")
+    env.source.create("origin")
+    env.backup(at=0)
+    for clone in ["a_clone", "z_clone"]:
+        env.source.clone("origin@" + env.snapshot_suffix(0), clone)
+    env.backup("--allow-empty", at=1)
+    for dataset in ["origin", "a_clone", "z_clone"]:
+        env.source.set_autobackup(dataset, None)
+
+    assert "Error during --destroy-missing" in env.backup("--no-snapshot", "--destroy-missing=0s", at=2)
+    assert env.target.datasets() == ["data", "origin"]
+
+    assert "Error" not in env.backup("--no-snapshot", "--destroy-missing=0s", at=2)
     assert env.target.datasets() == ["data"]
 
 

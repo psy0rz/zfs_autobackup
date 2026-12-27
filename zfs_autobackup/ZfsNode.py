@@ -281,6 +281,7 @@ class ZfsNode(ExecuteNode):
         """
 
         pools = {} # type: dict[str, list[ZfsSnapshot]]
+        already_existing_snapshots = []  # type: list[ZfsSnapshot]
 
         # collect snapshots that we want to make, per pool
         # self.debug(datasets)
@@ -293,8 +294,9 @@ class ZfsNode(ExecuteNode):
             snapshot = self.get_snapshot(dataset.name + "@" + snapshot_name, force_exists=True)
 
             if self.readonly:
+                if snapshot in dataset.snapshots:
+                    already_existing_snapshots.append(snapshot)
                 snapshot.simulate_properties()
-
 
             pool = dataset.split_path()[0]
             if pool not in pools:
@@ -323,6 +325,11 @@ class ZfsNode(ExecuteNode):
 
                 self.verbose("Creating snapshots {} in pool {}".format(snapshot_name, pool_name))
                 self.run(cmd, readonly=False)
+
+                # nothing was really created in test mode, so show the error that zfs would have given
+                for snapshot in snapshots:
+                    if snapshot in already_existing_snapshots:
+                        raise ExecuteError("Cannot create snapshot {}: it already exists".format(snapshot))
 
         finally:
             for cmd in post_snapshot_cmds:

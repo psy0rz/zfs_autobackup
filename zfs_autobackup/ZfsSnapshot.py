@@ -1,5 +1,6 @@
 from typing import cast
 
+from .ExecuteNode import ExecuteError
 from .ZfsPointInTime import ZfsPointInTime
 
 
@@ -184,6 +185,7 @@ class ZfsSnapshot(ZfsPointInTime):
         if self.zfs_node.readonly:
             self.force_exists = True
             self.simulate_properties()
+            self.parent.partial_receive_dataset.force_exists = False
 
         # check if transfer was really ok (exit codes have been wrong before due to bugs in zfs-utils and some
         # errors should be ignored, thats where the ignore_exitcodes is for.)
@@ -312,6 +314,21 @@ class ZfsSnapshot(ZfsPointInTime):
         self.verbose("Destroying")
         self.release()
         return super().destroy(fail_exception=fail_exception, deferred=deferred)
+
+    def simulate_destroy_errors(self):
+        # a clone could already be destroyed in this same (simulated) run
+        clone_names = [clone_name for clone_name in self.properties.get('clones', '-').split(",")
+                       if clone_name not in ('', '-') and self.zfs_node.get_container(clone_name).exists]
+        if clone_names:
+            self.error("cannot destroy: snapshot has dependent clones: {}".format(", ".join(clone_names)))
+            raise ExecuteError("Snapshot has dependent clones")
+
+        # our own hold would already be released. (most snapshots have no holds, so prevent the extra command)
+        if self.properties.get('userrefs', '0') not in ('0', '-'):
+            other_holds = [hold_name for hold_name in self.holds if hold_name != self.zfs_node.hold_name]
+            if other_holds:
+                self.error("cannot destroy: it's being held: {}".format(", ".join(other_holds)))
+                raise ExecuteError("Snapshot is being held")
 
     def clone(self, name):
         """clones this snapshot and returns ZfsContainer of the clone

@@ -15,7 +15,8 @@ ITEM_COUNT = 40
 
 def commands_per_item(env: ZfsTestEnvironment, at: int) -> float:
     with mock.patch.object(ExecuteNode, "run", autospec=True, side_effect=ExecuteNode.run) as run_mock:
-        env.backup("--allow-empty", "--no-holds", "--keep-source=1000", "--keep-target=1000", at=at)
+        # predictable=False, because we don't want to count the commands of the run with --test
+        env.backup("--allow-empty", "--no-holds", "--keep-source=1000", "--keep-target=1000", at=at, predictable=False)
     print("Commands: {}, per item: {}".format(run_mock.call_count, run_mock.call_count / ITEM_COUNT))
     return run_mock.call_count / ITEM_COUNT
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import difflib
 import fcntl
 import io
 import os
@@ -20,10 +21,11 @@ import shutil
 import subprocess
 import tempfile
 import time
-from typing import ContextManager, Iterator, Union
+from typing import Any, ContextManager, Iterator, NamedTuple, Union
 from unittest import mock
 
 import zfs_autobackup.util
+from zfs_autobackup.ExecuteNode import ExecuteNode
 from zfs_autobackup.ZfsAutobackup import ZfsAutobackup
 
 BASE_TIME = datetime.datetime(2010, 11, 11)
@@ -87,6 +89,47 @@ def _locked_pool_list(lock_mode: int) -> ContextManager[None]:
     shouldn't create or destroy pools (LOCK_EX) during a backup (LOCK_SH).
     """
     return _locked_file(POOL_LIST_LOCK_PATH, lock_mode)
+
+
+class BackupRun(NamedTuple):
+    """The result of one run of zfs-autobackup, with or without --test."""
+    exit_code: int
+    output: str
+    changing_commands: list[str]
+
+    def predictable_part(self) -> list[str]:
+        """Everything that should be the same with and without --test."""
+        output_lines = self.output.splitlines()
+
+        # These are the normal messages and warnings. The titles at the end and the --debug output are different by design.
+        messages = [line for line in output_lines if line.startswith("  ") and line.strip()
+                    and not line.startswith("  #### ")
+                    and "TEST MODE" not in line and "only operated as snapshot tool" not in line]
+
+        # --test can't know the exact error messages of zfs, but it should know that there will be an error
+        shows_errors = any(line.startswith("! ") for line in output_lines)
+
+        return ["exit code: {}".format(self.exit_code), "shows errors: {}".format(shows_errors),
+                "commands:", *self.changing_commands, "messages:", *messages]
+
+
+@contextlib.contextmanager
+def _recorded_changing_commands() -> Iterator[list[str]]:
+    """Record the commands that zfs-autobackup uses to change something. With --test those are the skipped commands."""
+    changing_commands: list[str] = []
+    original_run = ExecuteNode.run
+
+    def recording_run(node: ExecuteNode, cmd: list[Any], *arguments: Any, **named_arguments: Any) -> Any:
+        # a zfs send changes nothing, but it shows what is going to be sent
+        is_send = named_arguments.get("pipe", False)
+        # --test always releases a hold, without checking if there is one. And it can't know what has to be mounted.
+        is_unpredictable = cmd[:2] in (["zfs", "release"], ["zfs", "mount"])
+        if (is_send or not named_arguments.get("readonly", False)) and not is_unpredictable:
+            changing_commands.append(" ".join("|" if word is ExecuteNode.PIPE else word for word in cmd))
+        return original_run(node, cmd, *arguments, **named_arguments)
+
+    with mock.patch.object(ExecuteNode, "run", recording_run):
+        yield changing_commands
 
 
 def why_zfs_is_unusable() -> str | None:
@@ -387,54 +430,65 @@ class ZfsTestEnvironment:
         return ZfsTestDatasets(self, target_path, target_path + "/" + self.source.pool_name)
 
     def backup(self, *options: str, at: int, fails: bool = False, send: bool = True,
-               target: ZfsTestDatasets | None = None) -> str:
+               target: ZfsTestDatasets | None = None, predictable: bool = True) -> str:
         """Run zfs-autobackup from source to target, and check if it succeeds.
+
+        Before that, it does the same run with --test. That should change nothing, and predict exactly what the real run
+        does. (see BackupRun.predictable_part)
 
         :param at: current time during the run
         :param fails: the run should fail instead
         :param send: False to specify no target path, so it only makes and thins snapshots
         :param target: send to this target of create_target(), instead of env.target
-        :return: output of the run (stdout and stderr)
+        :param predictable: False to skip the run with --test, if it's impossible to predict what the real run does
+        :return: output of the real run (stdout and stderr)
         """
         __tracebackhide__ = True
 
-        arguments = [self.backup_name]
+        arguments = list(options)
         if send:
-            arguments.append((target or self.target).path)
-        arguments += ["--verbose", "--no-progress", "--ssh-config=" + self.ssh_config_path]
-        arguments += options
+            arguments.insert(0, (target or self.target).path)
 
+        test_run = self._run_test_mode(arguments, at) if predictable else None
+        real_run = self._run_zfs_autobackup(arguments, at)
+
+        if fails:
+            assert real_run.exit_code != 0, "The backup at={} should have failed".format(at)
+        else:
+            assert real_run.exit_code == 0, "The backup at={} failed with exit code {}".format(at, real_run.exit_code)
+
+        if test_run is not None:
+            wrong_predictions = "\n".join(difflib.unified_diff(
+                test_run.predictable_part(), real_run.predictable_part(), "--test", "real run", n=0, lineterm=""))
+            assert not wrong_predictions, "--test predicted something else at={}:\n{}".format(at, wrong_predictions)
+
+        return real_run.output
+
+    def _run_test_mode(self, arguments: list[str], at: int) -> BackupRun:
+        """Run zfs-autobackup with --test, and check that it changes nothing."""
+        __tracebackhide__ = True
+
+        state_before = self.describe()
+        test_run = self._run_zfs_autobackup(["--test", *arguments], at)
+        assert self.describe() == state_before, "--test changed something"
+        return test_run
+
+    def _run_zfs_autobackup(self, arguments: list[str], at: int) -> BackupRun:
+        all_arguments = [self.backup_name, "--verbose", "--no-progress", "--ssh-config=" + self.ssh_config_path,
+                         *arguments]
         current_time = BASE_TIME + datetime.timedelta(seconds=at)
         output_buffer = io.StringIO()
         try:
             with contextlib.redirect_stdout(output_buffer), contextlib.redirect_stderr(output_buffer):
                 with mock.patch.object(zfs_autobackup.util, "datetime_now_mock", current_time):
-                    with _locked_pool_list(fcntl.LOCK_SH):
-                        exit_code = ZfsAutobackup(arguments).run()
+                    with _locked_pool_list(fcntl.LOCK_SH), _recorded_changing_commands() as changing_commands:
+                        exit_code = ZfsAutobackup(all_arguments).run()
         finally:
             # pytest shows this if the test fails
-            print("######## backup {} at={}".format(" ".join(options), at))
+            print("######## backup {} at={}".format(" ".join(arguments), at))
             print(output_buffer.getvalue())
 
-        if fails:
-            assert exit_code != 0, "The backup at={} should have failed".format(at)
-        else:
-            assert exit_code == 0, "The backup at={} failed with exit code {}".format(at, exit_code)
-
-        return output_buffer.getvalue()
-
-    def check_test_mode(self, *options: str, at: int) -> str:
-        """Run the backup with --test. It should succeed without errors and without changing anything.
-
-        :return: output of the run
-        """
-        __tracebackhide__ = True
-
-        state_before = self.describe()
-        output = self.backup("--test", *options, at=at)
-        assert self.describe() == state_before, "--test changed something"
-        assert "STDERR" not in output, "--test shows errors"
-        return output
+        return BackupRun(exit_code, output_buffer.getvalue(), changing_commands)
 
     def leave_partial_receive(self, dataset: str, at: int, target: ZfsTestDatasets | None = None) -> None:
         """Make a snapshot with new data, and interrupt its transfer. This leaves a resume token on the target.

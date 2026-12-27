@@ -133,6 +133,9 @@ The `readonly` argument controls `--test`:
 destroys something must also update the cached state: `force_exists`, the snapshot cache, and `simulate_properties()`.
 A simulated object has an empty `guid`, and `guid_matches()` accepts that.
 
+If ZFS would refuse something and we can know that before, `--test` must show the error too. For example,
+`simulate_destroy_errors()` finds clones and holds that block a `zfs destroy`.
+
 ### Snapshot sync (`sync_snapshots.py`)
 
 `_plan_sync()` decides everything before the transfer starts:
@@ -176,6 +179,18 @@ and `test_verify.py` is skipped. Do not use it as an example.
 - Each extra `zfs` command per dataset or snapshot is slow over SSH. `test_scaling.py` counts the commands and fails if
   the number changes too much. Use the cached properties and lists.
 
+### Language
+
+Write English in ASD-STE100 (Simplified Technical English) where possible: short sentences, active voice, simple words,
+and one meaning for each word. This applies to documentation, code comments, docstrings, commit messages, and messages
+and help texts of the program.
+
+Exceptions:
+
+- Code, commands, option names, ZFS terms and quoted output stay as they are.
+- Introductions and overviews for people can have a more natural style.
+- Do not rewrite existing text only to change its style.
+
 ## Writing tests
 
 New tests go in `regression/`. The `env` fixture gives an empty source pool and an empty target pool:
@@ -203,13 +218,14 @@ def test_incremental(env: ZfsTestEnvironment):
 - `write()` writes a file with random data. `has_written_data()` tells if that file still exists.
 - `env.create_target("second")` makes an extra target path. Use it with `env.backup(target=second_target, at=0)`.
 - `backup()` checks that the run succeeds. Use `fails=True` if it must fail. It returns the output of the run.
-- Use `env.check_test_mode(at=0)` before the real run if the test is about new behavior. It checks that `--test` changes
-  nothing and shows no errors.
+- `backup()` first does the same run with `--test`. It checks that `--test` changes nothing, and that it predicts the
+  exit code, the messages and the commands of the real run. If this check fails, repair the simulation. Use
+  `predictable=False` only if a prediction is impossible (for example, a program in a pipe fails).
 - Use `all_snapshots()` if the test must prove that nothing else was made or destroyed.
 - For special cases, get the real name with `env.source.name("data")` and use `env.shell()`. Do not put a pool name or
   a backup name in a test: they are different in each run.
-- Run `zfs-autobackup` only through `env.backup()` and `env.check_test_mode()`. They lock the list of pools, because the
-  program looks at the pools of all tests that run at that moment.
+- Run `zfs-autobackup` only through `env.backup()`. It locks the list of pools, because the program looks at the pools of
+  all tests that run at that moment.
 - Always annotate `env` with its type, so that editors can complete it.
 - The classes are in `regression/zfs_test_environment.py`. Add a helper method there only if more than one test needs it.
   Always import it as `regression.zfs_test_environment`, otherwise Python loads the module two times.

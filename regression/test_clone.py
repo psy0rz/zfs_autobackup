@@ -8,7 +8,6 @@ def test_clone_stays_a_clone(env: ZfsTestEnvironment):
     env.source.snapshot("data@base")
     env.source.clone("data@base", "clone")
 
-    env.check_test_mode(at=0)
     env.backup(at=0)
 
     # base is not ours, but it's sent because the clone needs it
@@ -27,7 +26,6 @@ def test_clone_is_processed_before_its_child(env: ZfsTestEnvironment):
     env.source.clone("data@base", "clone")
     env.source.create("clone/child", autobackup=None)  # inherits it from clone
 
-    env.check_test_mode(at=0)
     env.backup(at=0)
 
     assert env.target.all_snapshots() == {"data": ["base", 0], "clone": [0], "clone/child": [0]}
@@ -53,11 +51,36 @@ def test_clone_of_an_existing_backup(env: ZfsTestEnvironment):
     env.backup(at=0)
     env.source.clone("data@" + env.snapshot_suffix(0), "clone")
 
-    env.check_test_mode("--allow-empty", at=1)
     env.backup("--allow-empty", at=1)
 
     assert env.target.all_snapshots() == {"data": [0, 1], "clone": [1]}
     assert env.target.origin("clone") == "data@" + env.snapshot_suffix(0)
+
+
+def test_clone_of_a_clone(env: ZfsTestEnvironment):
+    env.source.create("data")
+    env.source.snapshot("data@base")
+    env.source.clone("data@base", "clone")
+    env.source.snapshot("clone@base")
+    env.source.clone("clone@base", "a_clone")
+
+    env.backup(at=0)
+
+    assert env.target.origin("clone") == "data@base"
+    assert env.target.origin("a_clone") == "clone@base"
+
+
+def test_origin_is_kept_by_zfs(env: ZfsTestEnvironment):
+    """The thinner doesn't know about clones, so it tries to destroy the origin. This shows an error, but it shouldn't stop
+    the backup."""
+    env.source.create("data")
+    env.backup(at=0)
+    env.source.clone("data@" + env.snapshot_suffix(0), "clone")
+
+    assert "snapshot has dependent clones" in env.backup("--allow-empty", "--keep-source=0", at=1)
+
+    assert env.source.all_snapshots() == {"data": [0]}
+    assert env.target.all_snapshots() == {"data": [0, 1], "clone": [1]}
 
 
 # ---- cases where it's impossible to send it as a clone
@@ -68,7 +91,6 @@ def test_origin_is_not_selected(env: ZfsTestEnvironment):
     env.source.snapshot("data@base")
     env.source.clone("data@base", "clone")
 
-    assert "Cannot replicate as clone" in env.check_test_mode(at=0)
     assert "Cannot replicate as clone" in env.backup(at=0)
 
     assert env.target.all_snapshots() == {"clone": [0]}
@@ -83,7 +105,6 @@ def test_origin_is_a_child_of_the_clone(env: ZfsTestEnvironment):
     env.shell("zfs promote " + env.source.name("data/child"))
     assert env.source.origin("data") == "data/child@base"
 
-    assert "lives on a namespace descendant" in env.check_test_mode(at=0)
     assert "lives on a namespace descendant" in env.backup(at=0)
 
     assert env.target.all_snapshots() == {"data": [0], "data/child": ["base", 0]}
@@ -101,7 +122,6 @@ def test_clones_with_origins_below_each_other(env: ZfsTestEnvironment):
     env.shell("zfs rename {} {}".format(env.source.name("old_p/y"), env.source.name("p/y")))
     env.source.clone("q/x@base", "a_clone")
 
-    env.check_test_mode(at=0)
     assert env.backup(at=0).count("Cannot replicate as clone") == 1
     env.backup("--allow-empty", at=1)
 
@@ -124,7 +144,6 @@ def test_target_was_created_as_a_parent(env: ZfsTestEnvironment):
     assert "Use --destroy-incompatible-datasets" in output
     assert "Cannot replicate as clone" not in output  # it's not doing a full send, so it shouldn't say so
 
-    env.check_test_mode("--allow-empty", "--destroy-incompatible-datasets", at=2)
     output = env.backup("--allow-empty", "--destroy-incompatible-datasets", at=2)
     assert "Cannot replicate as clone: target dataset already exists" in output
     assert env.target.origin("clone") is None
@@ -154,7 +173,6 @@ def test_no_clone_option_does_a_full_send(env: ZfsTestEnvironment):
     env.source.snapshot("data@base")
     env.source.clone("data@base", "clone")
 
-    env.check_test_mode("--no-clone", at=0)
     env.backup("--no-clone", at=0)
 
     assert env.target.all_snapshots() == {"data": [0], "clone": [0]}

@@ -120,7 +120,8 @@ class ZfsAutobackup(ZfsAuto):
         group.add_argument('--destroy-incompatible-datasets', action='store_true',
                            help='DANGER: Overwrite existing target datasets that have no common snapshot, destroying '
                                 'ALL their snapshots and data. (implies --destroy-incompatible-snapshots. Useful to '
-                                'start over, or for the first run with --strip-path=1)')
+                                'start over, or for the first run with --strip-path=1. Target datasets that are a '
+                                'clone are never overwritten, since ZFS can\'t do that)')
         group.add_argument('--ignore-transfer-errors', action='store_true',
                            help='Ignore transfer errors (still checks if received filesystem exists. useful for '
                                 'acltype errors)')

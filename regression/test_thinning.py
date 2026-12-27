@@ -113,7 +113,6 @@ def test_thinning_during_transfer(env: ZfsTestEnvironment, use_bookmarks: bool):
     options = ["--keep-source=1d10d", "--keep-target=1m10m", "--other-snapshots", "--allow-empty"]
     if not use_bookmarks:
         options.append("--no-bookmarks")
-    env.check_test_mode(*options, at=now)
     output = env.backup(*options, at=now)
 
     # without a bookmark, only_target is still needed to send other1

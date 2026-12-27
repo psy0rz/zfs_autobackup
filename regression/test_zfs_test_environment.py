@@ -33,6 +33,12 @@ def test_environments_do_not_see_each_other(env: ZfsTestEnvironment, other_env: 
     assert other_env.target.datasets() == []
 
 
+def test_backup_checks_the_prediction_of_test_mode(env: ZfsTestEnvironment):
+    env.source.create("data")
+    with pytest.raises(AssertionError, match="--test predicted something else"):
+        env.backup("--pre-snapshot-cmd=false", at=0, fails=True)
+
+
 def test_teardown_removes_everything(env: ZfsTestEnvironment):
     # env is only used to check the requirements
     environment = ZfsTestEnvironment()

@@ -136,6 +136,15 @@ def _handle_incompatible_target(target_dataset, incompatible_target_snapshots, d
                             "Use --destroy-incompatible-snapshots to destroy them.")
     else:
         # no common snapshot, so the whole dataset is incompatible
+
+        # recv -F always refuses to overwrite a clone. Stop before anything is destroyed, otherwise the user loses the old
+        # backup without getting a new one.
+        if target_dataset.origin is not None:
+            target_dataset.error("Incompatible dataset!")
+            raise Exception("No common snapshot, and this target dataset is a clone of {}. ZFS can't overwrite a clone, "
+                            "so destroy or rename the target dataset manually to start over.".format(
+                                target_dataset.origin))
+
         if not destroy_incompatible_datasets:
             target_dataset.error("Incompatible dataset!")
             if incompatible_target_snapshots:

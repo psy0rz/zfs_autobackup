@@ -10,7 +10,6 @@ def test_resume_initial(env: ZfsTestEnvironment):
     env.source.create("data")
     env.leave_partial_receive("data", at=0)
 
-    assert ": resuming" in env.check_test_mode(at=1)
     assert ": resuming" in env.backup(at=1)
     assert env.target.snapshots("data") == [0]
 
@@ -20,7 +19,6 @@ def test_resume_incremental(env: ZfsTestEnvironment):
     env.backup(at=0)
     env.leave_partial_receive("data", at=1)
 
-    assert ": resuming" in env.check_test_mode(at=2)
     assert ": resuming" in env.backup(at=2)
     assert env.target.snapshots("data") == [0, 1]
 
@@ -33,7 +31,6 @@ def test_resume_clone(env: ZfsTestEnvironment):
     env.source.clone("data@base", "clone")
     env.leave_partial_receive("clone", at=1)
 
-    assert ": resuming" in env.check_test_mode(at=2)
     assert ": resuming" in env.backup(at=2)
     assert env.target.snapshots("clone") == [1]
     assert env.target.origin("clone") == "data@base"
@@ -48,9 +45,22 @@ def test_abort_invalid_initial(env: ZfsTestEnvironment):
     env.leave_partial_receive("data", at=0)
     env.source.destroy("data", at=0)
 
-    env.backup("--test", at=1)  # check_test_mode() is too strict: zfs shows an error about the missing snapshot
     assert "Aborting resume, its no longer valid" in env.backup(at=1)
     assert env.target.snapshots("data") == [1]
+
+
+def test_abort_invalid_clone(env: ZfsTestEnvironment):
+    """The partial clone is gone after the abort, so the next transfer can still make it a clone."""
+    env.source.create("data")
+    env.source.snapshot("data@base")
+    env.backup("--other-snapshots", at=0)
+    env.source.clone("data@base", "clone")
+    env.leave_partial_receive("clone", at=1)
+    env.source.destroy("clone", at=1)
+
+    assert "Aborting resume, its no longer valid" in env.backup("--allow-empty", at=2)
+    assert env.target.snapshots("clone") == [2]
+    assert env.target.origin("clone") == "data@base"
 
 
 def test_abort_invalid_incremental(env: ZfsTestEnvironment):
@@ -59,7 +69,6 @@ def test_abort_invalid_incremental(env: ZfsTestEnvironment):
     env.leave_partial_receive("data", at=1)
     env.source.destroy("data", at=1)
 
-    env.backup("--test", at=2)
     assert "Aborting resume, its no longer valid" in env.backup(at=2)
     assert env.target.snapshots("data") == [0, 2]
 
@@ -125,6 +134,6 @@ def test_ignore_transfer_errors(env: ZfsTestEnvironment, monkeypatch: pytest.Mon
     monkeypatch.setenv("PATH", env.directory + "/bin", prepend=":")
     env.source.create("data")
 
-    env.backup(at=0, fails=True)
+    env.backup(at=0, fails=True, predictable=False)
     env.backup("--allow-empty", "--ignore-transfer-errors", at=1)
     assert env.target.snapshots("data") == [0, 1]

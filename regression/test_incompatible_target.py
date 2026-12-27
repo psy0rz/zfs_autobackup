@@ -1,5 +1,7 @@
 """Target datasets that can't be used as they are. Nothing on the target may ever be destroyed, unless the user specified
 the --destroy option for exactly that level."""
+import pytest
+
 from regression.zfs_test_environment import ZfsTestEnvironment
 
 
@@ -15,11 +17,9 @@ def test_changes_after_the_latest_snapshot(env: ZfsTestEnvironment):
     env.backup("--no-snapshot", "--destroy-changes", at=1)
     assert env.target.has_written_data("data")
 
-    for test_options in [["--test"], []]:
-        assert "Use --destroy-changes" in env.backup("--allow-empty", *test_options, at=1, fails=True)
+    assert "Use --destroy-changes" in env.backup("--allow-empty", at=1, fails=True)
     assert env.target.has_written_data("data")
 
-    env.check_test_mode("--allow-empty", "--destroy-changes", at=2)
     env.backup("--allow-empty", "--destroy-changes", at=2)
     assert not env.target.has_written_data("data")
     assert env.target.snapshots("data") == [0, 1, 2]
@@ -50,14 +50,12 @@ def test_incompatible_snapshot(env: ZfsTestEnvironment):
     env.target.snapshot("data@incompatible")
     env.target.write("data")
 
-    for test_options in [["--test"], []]:
-        output = env.backup("--allow-empty", "--destroy-changes", *test_options, at=1, fails=True)
-        assert "@incompatible: Incompatible snapshot" in output
-        assert "Use --destroy-incompatible-snapshots" in output
+    output = env.backup("--allow-empty", "--destroy-changes", at=1, fails=True)
+    assert "@incompatible: Incompatible snapshot" in output
+    assert "Use --destroy-incompatible-snapshots" in output
     assert env.target.snapshots("data") == [0, "incompatible"]
     assert env.target.has_written_data("data")
 
-    env.check_test_mode("--allow-empty", "--destroy-incompatible-snapshots", at=2)
     env.backup("--allow-empty", "--destroy-incompatible-snapshots", at=2)
     assert env.target.snapshots("data") == [0, 1, 2]
     assert not env.target.has_written_data("data")
@@ -71,11 +69,29 @@ def test_incompatible_snapshots_with_the_same_name_are_replaced(env: ZfsTestEnvi
         pool.write("data")
         pool.snapshot("data", at=1)
 
-    env.check_test_mode("--allow-empty", "--destroy-incompatible-snapshots", at=2)
     env.backup("--allow-empty", "--destroy-incompatible-snapshots", at=2)
 
     assert env.target.snapshots("data") == [0, 1, 2]
     assert env.target.property("data", "guid", at=1) == env.source.property("data", "guid", at=1)
+
+
+@pytest.mark.parametrize("block_destroy_command, expected_error", [
+    ("zfs clone {snapshot} {target_path}/clone", "snapshot has dependent clones"),
+    ("zfs hold keep {snapshot}", "it's being held"),
+], ids=["clone", "hold"])
+def test_incompatible_snapshot_that_is_in_use(env: ZfsTestEnvironment, block_destroy_command: str, expected_error: str):
+    """ZFS refuses to destroy it. The user should already know that after a run with --test."""
+    env.source.create("data")
+    env.backup(at=0)
+    env.target.write("data")
+    env.target.snapshot("data@in_use")
+    env.shell(block_destroy_command.format(snapshot=env.target.name("data@in_use"), target_path=env.target.path))
+
+    for test_options in [["--test"], []]:
+        output = env.backup("--allow-empty", "--destroy-incompatible-snapshots", *test_options, at=1, fails=True)
+        assert expected_error in output
+
+    assert env.target.snapshots("data") == [0, "in_use"]
 
 
 # ---- --destroy-incompatible-datasets
@@ -86,16 +102,59 @@ def test_no_common_snapshot(env: ZfsTestEnvironment):
     env.backup("--no-bookmarks", "--no-holds", at=0)
     env.source.destroy("data", at=0)
 
-    for test_options in [["--test"], []]:
-        output = env.backup("--destroy-incompatible-snapshots", *test_options, at=1, fails=True)
-        assert "Incompatible dataset!" in output
-        assert "Use --destroy-incompatible-datasets" in output
+    output = env.backup("--destroy-incompatible-snapshots", at=1, fails=True)
+    assert "Incompatible dataset!" in output
+    assert "Use --destroy-incompatible-datasets" in output
     assert env.target.snapshots("data") == [0]
 
     # starts over, with the snapshot that the failed run already made
-    assert "Overwriting incompatible dataset" in env.check_test_mode("--destroy-incompatible-datasets", at=2)
-    env.backup("--destroy-incompatible-datasets", at=2)
+    assert "Overwriting incompatible dataset" in env.backup("--destroy-incompatible-datasets", at=2)
     assert env.target.snapshots("data") == [1]
+
+
+def test_origin_and_clone_are_both_incompatible(env: ZfsTestEnvironment):
+    """The origin can't be destroyed because of the clone, and the origin is always the first one."""
+    env.source.create("data")
+    env.source.snapshot("data@base")
+    env.source.clone("data@base", "clone")
+    env.backup(at=0)
+
+    env.shell("zfs destroy -r {}; zfs destroy -r {}".format(env.source.name("clone"), env.source.name("data")))
+    env.source.create("data")
+    env.source.snapshot("data@base")
+    env.source.clone("data@base", "clone")
+
+    output = env.backup("--destroy-incompatible-datasets", at=1, fails=True)
+    assert "snapshot has dependent clones" in output
+    assert "ZFS can't overwrite a clone" in output
+    assert env.target.all_snapshots() == {"data": ["base", 0], "clone": [0]}
+
+
+def test_incompatible_clone_is_never_destroyed(env: ZfsTestEnvironment):
+    """ZFS can't overwrite a clone, so destroying its snapshots would only lose the old backup."""
+    env.source.create("data")
+    env.source.snapshot("data@base")
+    env.source.clone("data@base", "clone")
+    env.backup("--allow-empty", at=0)
+
+    env.shell("zfs destroy -r " + env.source.name("clone"))
+    env.source.clone("data@base", "clone")
+
+    # dont advise an option that doesnt help
+    output = env.backup("--allow-empty", at=1, fails=True)
+    assert "ZFS can't overwrite a clone" in output
+    assert "Use --destroy-incompatible-datasets" not in output
+
+    assert "ZFS can't overwrite a clone" in env.backup(
+        "--allow-empty", "--destroy-incompatible-datasets", at=2, fails=True)
+    assert env.target.snapshots("clone") == [0]
+
+    # the user follows the advice
+    env.shell("zfs rename {} {}".format(env.target.name("clone"), env.target.name("old_clone")))
+    env.backup("--allow-empty", at=3)
+    assert env.target.snapshots("old_clone") == [0]
+    assert env.target.snapshots("clone") == [1, 2, 3]
+    assert env.target.origin("clone") == "data@base"
 
 
 def test_existing_dataset_without_snapshots(env: ZfsTestEnvironment):

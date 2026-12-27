@@ -1,4 +1,6 @@
 """The basics: snapshotting and sending."""
+import os
+
 import pytest
 
 from regression.zfs_test_environment import ZfsTestEnvironment
@@ -13,7 +15,6 @@ def test_incremental(env: ZfsTestEnvironment):
 
 def test_volume(env: ZfsTestEnvironment):
     env.source.create("volume", "-V", "10M")
-    env.check_test_mode(at=0)
     env.backup(at=0)
     env.backup("--allow-empty", at=1)
     assert env.target.snapshots("volume") == [0, 1]
@@ -67,13 +68,78 @@ def test_no_snapshot(env: ZfsTestEnvironment):
     assert env.target.datasets() == []
 
 
-def test_test_mode_changes_nothing(env: ZfsTestEnvironment):
+def test_snapshot_name_already_exists(env: ZfsTestEnvironment):
     env.source.create("data")
-    env.check_test_mode(at=0)
-
     env.backup(at=0)
-    env.check_test_mode("--allow-empty", at=1)
-    env.check_test_mode("--allow-empty", "--keep-source=0", "--keep-target=0", at=1)
+
+    env.backup("--allow-empty", at=0, fails=True)
+
+    assert env.source.snapshots("data") == [0]
+
+
+def test_selected_parent_without_snapshots(env: ZfsTestEnvironment):
+    """There is nothing to send for the parent, but the child still needs it on the target."""
+    env.source.create("parent")
+    env.source.create("parent/child")
+    env.source.snapshot("parent/child", at=0)
+
+    env.backup("--no-snapshot", at=1)
+
+    assert env.target.all_snapshots() == {"parent/child": [0]}
+
+
+def test_selected_parent_is_not_created_if_nothing_is_sent(env: ZfsTestEnvironment):
+    """An empty parent would be in the way when the parent is sent later."""
+    env.source.create("parent")
+    env.source.create("parent/child")
+
+    env.backup("--no-snapshot", at=0)
+    assert env.target.datasets() == []
+
+    env.backup(at=1)
+    assert env.target.all_snapshots() == {"parent": [1], "parent/child": [1]}
+
+
+def test_failed_parent_is_not_replaced_by_an_empty_one(env: ZfsTestEnvironment):
+    env.source.create("parent")
+    env.source.create("parent/child")
+
+    # zfs recv refuses this value
+    env.backup("--set-properties=recordsize=1", at=0, fails=True, predictable=False)
+    assert "parent" not in env.target.datasets()
+
+    env.backup(at=1)
+    assert env.target.snapshots("parent") == [0]
+
+
+def test_failed_grandparent_is_not_replaced_by_an_empty_one(env: ZfsTestEnvironment):
+    """The parent has nothing to send, so only the grandparent and the child fail."""
+    env.source.create("grandparent")
+    env.source.create("grandparent/parent")
+    env.source.create("grandparent/parent/child")
+    env.source.snapshot("grandparent", at=0)
+    env.source.snapshot("grandparent/parent/child", at=0)
+
+    # zfs recv refuses this value
+    env.backup("--no-snapshot", "--set-properties=recordsize=1", at=1, fails=True, predictable=False)
+    assert env.target.datasets() == []
+
+    env.backup("--no-snapshot", at=2)
+    assert env.target.all_snapshots() == {"grandparent": [0], "grandparent/parent/child": [0]}
+
+
+def test_missing_parent_is_created_if_an_existing_grandparent_failed(env: ZfsTestEnvironment):
+    env.source.create("grandparent")
+    env.backup(at=0)
+    env.target.write("grandparent")
+
+    env.source.create("grandparent/parent")
+    env.source.create("grandparent/parent/child")
+    env.source.snapshot("grandparent", at=1)
+    env.source.snapshot("grandparent/parent/child", at=1)
+
+    assert "Use --destroy-changes" in env.backup("--no-snapshot", at=2, fails=True)
+    assert env.target.all_snapshots() == {"grandparent": [0], "grandparent/parent/child": [1]}
 
 
 def test_other_snapshots(env: ZfsTestEnvironment):
@@ -98,12 +164,14 @@ def test_snapshot_commands(env: ZfsTestEnvironment):
                "--post-snapshot-cmd=false",  # should be ignored
                "--post-snapshot-cmd=sh -c 'echo post >> {}'".format(command_log_path)]
 
-    env.check_test_mode(*options, at=0)
-    env.backup(*options, at=0)
+    env.backup("--test", *options, at=0)
+    assert not os.path.exists(command_log_path)
+
+    env.backup(*options, at=0, predictable=False)
     assert env.shell("cat " + command_log_path).split() == ["pre1", "pre2", "post"]
 
     # snapshot already exists, so this fails. The post command should still clean up.
-    env.backup("--allow-empty", *options, at=0, fails=True)
+    env.backup("--allow-empty", *options, at=0, fails=True, predictable=False)
     assert env.shell("cat " + command_log_path).split() == ["pre1", "pre2", "post"] * 2
 
 
@@ -112,7 +180,7 @@ def test_failing_pre_snapshot_command(env: ZfsTestEnvironment):
     env.backup("--pre-snapshot-cmd=false",
                "--pre-snapshot-cmd=touch {}/pre".format(env.directory),
                "--post-snapshot-cmd=touch {}/post".format(env.directory),
-               at=0, fails=True)
+               at=0, fails=True, predictable=False)
 
     assert env.source.snapshots("data") == []
     assert env.shell("cd {}; ls pre post 2>/dev/null || true".format(env.directory)).split() == ["post"]
@@ -132,8 +200,9 @@ def test_debug_stops_at_first_failed_dataset(env: ZfsTestEnvironment):
     env.source.create("good")
     env.target.create("bad")
 
+    # predictable=False, because the run with --test would already raise the exception
     with pytest.raises(Exception, match="has no snapshots"):
-        env.backup("--debug", at=0)
+        env.backup("--debug", at=0, predictable=False)
     assert env.target.all_snapshots() == {}
 
 

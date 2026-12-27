@@ -127,7 +127,6 @@ def test_migrate_from_another_tool(env: ZfsTestEnvironment, change_source_comman
         env.target.dataset_prefix, env.source.name("data@migrate"), env.target.name("data")))
     env.shell(change_source_command.format(data=env.source.name("data")))
 
-    env.check_test_mode(at=0)
     env.backup(at=0)
 
     assert env.target.snapshots("data") == ["migrate", 0]
@@ -140,7 +139,8 @@ def test_same_name_is_not_enough(env: ZfsTestEnvironment):
     for pool in (env.source, env.target):
         pool.snapshot("data@same_name")
 
-    env.backup("--allow-empty", "--no-guid-check", at=1, fails=True)
+    # without the check, only zfs itself notices it
+    env.backup("--allow-empty", "--no-guid-check", at=1, fails=True, predictable=False)
     env.backup("--no-snapshot", at=2)
 
     assert env.target.snapshots("data") == [0, "same_name", 1]

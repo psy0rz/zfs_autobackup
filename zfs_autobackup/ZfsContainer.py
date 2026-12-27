@@ -261,20 +261,30 @@ class ZfsContainer(ZfsDataset):
 
         self.zfs_node.run(["zfs", "mount", self.name], valid_exitcodes=[0, 1])
 
+    @property
+    def partial_receive_dataset(self):
+        """The hidden dataset that zfs uses for an interrupted receive. It only exists if we already existed before that
+        receive, otherwise zfs stores the partial data in this dataset itself.
+
+        :rtype: ZfsContainer
+        """
+        return self.zfs_node.get_container(self.name + "/%recv")
+
     def abort_resume(self):
         """abort current resume state. If this dataset was created by the aborted transfer, zfs removes it."""
         self.debug("Aborting resume")
         self.zfs_node.run(["zfs", "recv", "-A", self.name])
 
-        # with snapshots it always still exists
-        if not self.snapshots:
-            if self.zfs_node.readonly:
-                # nothing was really aborted, so we can't check it: assume it was created by the aborted transfer
+        if self.zfs_node.readonly:
+            # nothing was really aborted, so simulate what zfs would remove. (with snapshots it always still exists)
+            if not self.snapshots and not self.partial_receive_dataset.exists:
                 self.force_exists = False
-            else:
-                # it still exists if the aborted transfer was overwriting an existing dataset, so check again
-                self.invalidate_cache()
+            self.partial_receive_dataset.force_exists = False
 
+        elif not self.snapshots:
+            # it still exists if the aborted transfer was overwriting an existing dataset, so check again. (with
+            # snapshots it always still exists)
+            self.invalidate_cache()
 
     def rollback(self):
         """rollback to latest existing snapshot on this dataset. does nothing if there is none, or if the
@@ -322,9 +332,9 @@ class ZfsContainer(ZfsDataset):
         for obsolete in obsoletes:
             if skip_holds and obsolete.is_hold():
                 obsolete.verbose("Keeping (common snapshot)")
-            else:
-                obsolete.destroy()
-                self.snapshots.remove(obsolete)
+            elif obsolete.destroy():
+                # NOTE: self.snapshots is only a copy
+                self.snapshots_bookmarks.remove(obsolete)
 
     @property
     def recursive_datasets(self, types="filesystem,volume"):

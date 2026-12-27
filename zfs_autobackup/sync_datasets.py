@@ -277,6 +277,7 @@ def sync_datasets(logger, source_node, source_datasets, target_node, bookmark_ta
 
     fail_count = 0
     target_datasets = []
+    failed_target_datasets = []
     bookmarks_unsupported_pools = set()  # source pools we've already warned about
     for count, source_dataset in enumerate(source_datasets, start=1):
 
@@ -290,12 +291,19 @@ def sync_datasets(logger, source_node, source_datasets, target_node, bookmark_ta
 
             # ensure parents exists
             target_parent = target_dataset.parent
-            if not no_send \
-                    and target_parent is not None \
-                    and target_parent not in target_datasets \
-                    and not target_parent.exists:
-                target_dataset.debug("Creating unmountable parents")
-                target_parent.create_filesystem(parents=True)
+            if not no_send and target_parent is not None and not target_parent.exists:
+                # a selected parent is normally created by its own transfer, so its only missing here if it had nothing
+                # to send or if it failed.
+                parent_is_selected = target_parent in target_datasets
+
+                # never create a parent that failed: the empty dataset would be in the way when its sent by the next run
+                missing_parent_failed = any(
+                    not failed_dataset.exists and target_dataset.name.startswith(failed_dataset.name + "/")
+                    for failed_dataset in failed_target_datasets)
+
+                if not missing_parent_failed and (not parent_is_selected or source_dataset.snapshots):
+                    target_dataset.debug("Creating unmountable parents")
+                    target_parent.create_filesystem(parents=True)
 
             # determine common zpool features
             source_pool = source_node.get_pool(source_dataset)
@@ -332,6 +340,8 @@ def sync_datasets(logger, source_node, source_datasets, target_node, bookmark_ta
                            required_snapshots=required_origin_snapshots.get(source_dataset))
         except Exception as e:
             fail_count = fail_count + 1
+            # map_to_target_path() can't fail here, since check_target_names() already used it
+            failed_target_datasets.append(target_dataset)
             source_dataset.error("FAILED: " + str(e))
             if debug:
                 logger.verbose("Debug mode, aborting on first error")

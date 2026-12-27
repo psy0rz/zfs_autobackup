@@ -199,6 +199,10 @@ class ZfsDataset:
             else:
                 self.zfs_node.run(["zfs", "destroy", self.name])
 
+                # nothing was really destroyed, so check if zfs would have refused it
+                if self.zfs_node.readonly:
+                    self.simulate_destroy_errors()
+
             self.invalidate_cache()
             self.force_exists = False
             return True
@@ -207,6 +211,10 @@ class ZfsDataset:
                 return False
             else:
                 raise
+
+    def simulate_destroy_errors(self):
+        """in test mode: show the error and raise an ExecuteError, if we know that zfs would refuse to destroy this"""
+        pass
 
     @property
     def properties(self):
