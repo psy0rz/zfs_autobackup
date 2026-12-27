@@ -8,14 +8,18 @@ def test_clone_stays_a_clone(env: ZfsTestEnvironment):
     env.source.snapshot("data@base")
     env.source.clone("data@base", "clone")
 
-    env.backup(at=0)
+    output = env.backup(at=0)
+    assert env.target.name("data") + " (new)\n" in output
+    assert env.target.name("clone") + " (new clone)\n" in output
 
     # base is not ours, but it's sent because the clone needs it
     assert env.target.all_snapshots() == {"data": ["base", 0], "clone": [0]}
     assert env.target.origin("clone") == "data@base"
 
     # after that its just a normal incremental
-    env.backup("--allow-empty", at=1)
+    output = env.backup("--allow-empty", at=1)
+    assert env.target.name("clone") + "\n" in output
+    assert "(new" not in output
     assert env.target.all_snapshots() == {"data": ["base", 0, 1], "clone": [0, 1]}
 
 

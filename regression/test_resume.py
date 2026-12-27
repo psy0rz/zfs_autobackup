@@ -10,7 +10,7 @@ def test_resume_initial(env: ZfsTestEnvironment):
     env.source.create("data")
     env.leave_partial_receive("data", at=0)
 
-    assert ": resuming" in env.backup(at=1)
+    assert env.target.name("data") + " (new, resuming)\n" in env.backup(at=1)
     assert env.target.snapshots("data") == [0]
 
 
@@ -19,8 +19,11 @@ def test_resume_incremental(env: ZfsTestEnvironment):
     env.backup(at=0)
     env.leave_partial_receive("data", at=1)
 
-    assert ": resuming" in env.backup(at=2)
-    assert env.target.snapshots("data") == [0, 1]
+    # only the first transfer is a resume
+    output = env.backup("--allow-empty", at=2)
+    assert output.count(env.target.name("data") + " (resuming)\n") == 1
+    assert output.count(env.target.name("data") + "\n") == 1
+    assert env.target.snapshots("data") == [0, 1, 2]
 
 
 def test_resume_clone(env: ZfsTestEnvironment):
@@ -31,7 +34,7 @@ def test_resume_clone(env: ZfsTestEnvironment):
     env.source.clone("data@base", "clone")
     env.leave_partial_receive("clone", at=1)
 
-    assert ": resuming" in env.backup(at=2)
+    assert env.target.name("clone") + " (new clone, resuming)\n" in env.backup(at=2)
     assert env.target.snapshots("clone") == [1]
     assert env.target.origin("clone") == "data@base"
 

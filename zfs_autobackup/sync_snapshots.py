@@ -439,6 +439,15 @@ def sync_snapshots(source_dataset: ZfsContainer,
         source_snapshot = source_dataset.find_snapshot(target_snapshot)
         assert source_snapshot is not None
 
+        # tell the user what kind of transfer it is. (a normal incremental has no remarks)
+        transfer_remarks = []
+        if not has_common_snapshot:
+            transfer_remarks.append("new clone" if is_clone_origin else "new")
+        if resume_token is not None:
+            transfer_remarks.append("resuming")
+        source_snapshot.verbose("-> {}{}".format(
+            target_dataset, " ({})".format(", ".join(transfer_remarks)) if transfer_remarks else ""))
+
         # only use recv -F to overwrite a dataset that has nothing to rollback to. In other cases a rollback is
         # enough, and recv -F would also destroy all the target snapshots after the common snapshot.
         source_snapshot.transfer_snapshot(target_snapshot, features=features,

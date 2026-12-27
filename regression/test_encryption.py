@@ -89,5 +89,5 @@ def test_resume_without_the_key_of_the_target(env: ZfsTestEnvironment):
     env.backup("--encrypt", target=target, at=2, fails=True, predictable=False)
 
     env.shell("zfs load-key " + target.path)
-    assert ": resuming" in env.backup("--encrypt", target=target, at=3)
+    assert target.name("data") + " (resuming)\n" in env.backup("--encrypt", target=target, at=3)
     assert target.snapshots("data") == [0, 1]

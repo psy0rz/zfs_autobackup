@@ -203,16 +203,6 @@ class ZfsSnapshot(ZfsPointInTime):
 
         self.debug("Transfer snapshot to {}".format(target_snapshot.prefix))
 
-        if resume_token:
-            self.verbose("resuming")
-
-        # initial or increment
-        if not prev_snapshot:
-            self.verbose("-> {} (new)".format(target_snapshot.prefix))
-        else:
-            # incremental
-            self.verbose("-> {}".format(target_snapshot.prefix))
-
         if show_progress:
             self.zfs_node.logger.progress("Transferring...")
 
