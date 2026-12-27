@@ -4,7 +4,7 @@
 [![Tests on Debian](https://github.com/psy0rz/zfs_autobackup/actions/workflows/regression-debian.yml/badge.svg?branch=master)](https://github.com/psy0rz/zfs_autobackup/actions/workflows/regression-debian.yml?query=branch%3Amaster)
 [![Tests on FreeBSD](https://github.com/psy0rz/zfs_autobackup/actions/workflows/regression-freebsd.yml/badge.svg?branch=master)](https://github.com/psy0rz/zfs_autobackup/actions/workflows/regression-freebsd.yml?query=branch%3Amaster)
 
-[![Coverage Status](https://coveralls.io/repos/github/psy0rz/zfs_autobackup/badge.svg)](https://coveralls.io/github/psy0rz/zfs_autobackup)  [![Python Package](https://github.com/psy0rz/zfs_autobackup/workflows/Upload%20Python%20Package/badge.svg)](https://pypi.org/project/zfs-autobackup/)
+[![Coverage Status](https://coveralls.io/repos/github/psy0rz/zfs_autobackup/badge.svg)](https://coveralls.io/github/psy0rz/zfs_autobackup)  [![Python Package](https://github.com/psy0rz/zfs_autobackup/actions/workflows/python-publish.yml/badge.svg)](https://pypi.org/project/zfs-autobackup/)
 [![CodeQL](https://github.com/psy0rz/zfs_autobackup/actions/workflows/codeql-analysis.yml/badge.svg)](https://github.com/psy0rz/zfs_autobackup/actions/workflows/codeql-analysis.yml)
 
 ## Introduction
