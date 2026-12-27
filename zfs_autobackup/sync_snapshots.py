@@ -237,18 +237,21 @@ def _plan_sync(source_dataset: ZfsContainer, target_dataset: ZfsContainer, also_
             possible_target_snapshots.append(target_snapshot)
         source_snapshot = source_dataset.find_next_snapshot(source_snapshot)
 
-    ### 3: let the thinner decide what it wants by looking at all the possible target snapshots at once.
-    # always keep the last target snapshot as common snapshot.
-    if possible_target_snapshots:
-        (target_keeps, target_obsoletes) = target_dataset.zfs_node.thin_list(
-            possible_target_snapshots, keep_snapshots=[possible_target_snapshots[-1]])
-        # never let _pre_clean destroy incompatible snapshots: only _handle_incompatible_target may do that, since that
-        # checks if the user allows it.
-        target_obsoletes = [snapshot for snapshot in target_obsoletes
-                            if snapshot not in incompatible_target_snapshots]
-    else:
-        target_keeps = []
-        target_obsoletes = []
+    ### 3: let the thinner decide what it wants by looking at all our possible target snapshots at once.
+    # The thinner may only see our own snapshots, otherwise the other ones count for the "keep last N" of the schedule.
+    # Always keep our last one. (also if there are newer snapshots that are not ours)
+    our_possible_target_snapshots = [snapshot for snapshot in possible_target_snapshots if snapshot.is_ours]
+    (our_target_keeps, target_obsoletes) = target_dataset.zfs_node.thin_list(
+        our_possible_target_snapshots, keep_snapshots=our_possible_target_snapshots[-1:])
+
+    # snapshots that are not ours are always kept. (this has to stay in the order of the transfer)
+    target_keeps = [snapshot for snapshot in possible_target_snapshots
+                    if not snapshot.is_ours or snapshot in our_target_keeps]
+
+    # never let _pre_clean destroy incompatible snapshots: only _handle_incompatible_target may do that, since that
+    # checks if the user allows it.
+    target_obsoletes = [snapshot for snapshot in target_obsoletes
+                        if snapshot not in incompatible_target_snapshots]
 
     ### 4: look at what the thinner wants to keep and create a list of snapshots we still need to transfer
     # (incompatible ones still exist now, but will be destroyed before the transfer starts)

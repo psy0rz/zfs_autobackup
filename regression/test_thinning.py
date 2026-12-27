@@ -127,6 +127,29 @@ def test_thinning_during_transfer(env: ZfsTestEnvironment, use_bookmarks: bool):
     assert env.target.snapshots("data") == [only_target, "other1", both, "other2", now]
 
 
+def test_other_snapshots_do_not_count_for_keep_target(env: ZfsTestEnvironment):
+    """--keep-target=3 should keep 3 of our own snapshots, regardless of how many other snapshots there are."""
+    env.source.create("data")
+    env.source.snapshot("data", at=0)
+    env.source.snapshot("data", at=1)
+    env.source.snapshot("data@other1")
+    env.source.snapshot("data", at=2)
+    env.source.snapshot("data@other2")
+
+    # other snapshots that still have to be sent
+    env.backup("--allow-empty", "--other-snapshots", "--keep-target=3", at=3)
+    assert env.target.snapshots("data") == [1, "other1", 2, "other2", 3]
+
+    # other snapshots that are already on the target
+    env.backup("--allow-empty", "--keep-target=3", at=4)
+    assert env.target.snapshots("data") == ["other1", 2, "other2", 3, 4]
+
+    # another snapshot is the latest one
+    env.source.snapshot("data@other3")
+    env.backup("--no-snapshot", "--other-snapshots", "--keep-target=1", at=5)
+    assert env.target.snapshots("data") == ["other1", "other2", 4, "other3"]
+
+
 def test_missing_datasets_are_thinned(env: ZfsTestEnvironment):
     """Target datasets that are not selected on the source anymore are thinned as well, unless the user disables it."""
     env.source.create("data")

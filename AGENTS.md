@@ -102,8 +102,9 @@ If ZFS would refuse something and we can know that before, `--test` must show th
 
 - It finds the latest common snapshot. It prefers a source bookmark, then a snapshot with the same name, then any match
   by GUID.
-- It gives the thinner the existing target snapshots **plus the ones that could be sent**. Snapshots that the thinner
-  would remove are never sent.
+- It gives the thinner our existing target snapshots **plus the ones that could be sent**. Snapshots that the thinner
+  would remove are never sent. The thinner never sees snapshots that are not ours, because they would count for the
+  "keep last N" of the schedule.
 - For a clone without a common snapshot, the origin snapshot becomes the incremental base. `sync_datasets()` sorts the
   datasets so that origins go before their clones.
 
