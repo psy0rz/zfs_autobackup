@@ -45,4 +45,5 @@ jobs:
             # again, because the VM was restarted
             modprobe zfs
             export PATH="/opt/regression_venv/bin:$PATH"
-            ./regression/run_tests
+            # only the Ubuntu job reports the coverage
+            ./regression/run_tests --no-cov
