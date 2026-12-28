@@ -15,7 +15,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v3.5.0
+        uses: actions/checkout@v7
 
       - name: Regression test
         uses: vmactions/debian-vm@626b64f9a6be64bbeaf3850f8bac2532d4e77db4  # v1.0.1
