@@ -2,6 +2,7 @@
 
 If one of these fails because your change needs less commands: great, lower the number.
 """
+import platform
 from unittest import mock
 
 import pytest
@@ -38,4 +39,6 @@ def test_commands_per_dataset(env: ZfsTestEnvironment):
         env.source.create("data{}".format(dataset_number))
 
     assert commands_per_item(env, at=0) == pytest.approx(9, abs=0.9)
-    assert commands_per_item(env, at=1) == pytest.approx(12, abs=0.9)
+    # OmniOS sends from the snapshot instead of its bookmark, so it has to compare their GUIDs
+    expected_commands = 13 if platform.system() == "SunOS" else 12
+    assert commands_per_item(env, at=1) == pytest.approx(expected_commands, abs=0.9)

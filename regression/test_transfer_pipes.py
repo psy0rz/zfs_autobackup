@@ -47,7 +47,7 @@ def test_custom_pipes_that_make_their_own_connection(env: ZfsTestEnvironment, ss
                         "--compress=gzip", "--buffer=2M", "--rate=100M", "--debug", *ssh_options, at=0)
 
     assert "| gzip -3 | mbuffer -q -s128k -m2M -R100M | dd status=none bs=64k of=" in output
-    assert "{} | zcat | mbuffer -q -s128k -m2M | zfs recv".format(connection_path) in output
+    assert "{} | gzip -dc | mbuffer -q -s128k -m2M | zfs recv".format(connection_path) in output
     assert env.target.snapshots("data") == [0]
 
 

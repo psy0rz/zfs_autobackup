@@ -64,10 +64,35 @@ def test_failing_bookmark_falls_back_to_hold(env: ZfsTestEnvironment, monkeypatc
     assert env.source.bookmarks("data") == [4]
 
 
+def test_bookmark_without_support_for_all_send_options(env: ZfsTestEnvironment, monkeypatch: pytest.MonkeyPatch):
+    """The zfs of OmniOS can't send properties if the incremental base is a bookmark. So it should use the snapshot
+    itself, as long as that exists."""
+    # the real zfs command, with the same limitation
+    wrapper_directory = env.write_command_wrapper(
+        "zfs",
+        "case \"$*\" in 'send '*'-p -i #'*)\n"
+        "    echo 'Error: Unsupported flag with filesystem or bookmark.' >&2; exit 1;; esac\n"
+        "exec \"$REAL_COMMAND\" \"$@\"\n")
+    monkeypatch.setenv("PATH", wrapper_directory, prepend=":")
+    env.source.create("data")
+    env.backup(at=0)
+
+    env.shell("zfs set test:sent=with_snapshot " + env.source.name("data"))
+    assert "Sending without properties" not in env.backup("--allow-empty", at=1)
+    assert env.target.property("data", "test:sent") == "with_snapshot"
+    assert env.source.bookmarks("data") == [1]
+
+    env.source.destroy("data", at=1)
+    env.shell("zfs set test:sent=with_bookmark " + env.source.name("data"))
+    assert "Sending without properties" in env.backup("--allow-empty", at=2)
+    assert env.target.property("data", "test:sent") == "with_snapshot"
+    assert env.target.snapshots("data") == [0, 1, 2]
+
+
 def test_missing_bookmark_falls_back_to_snapshot(env: ZfsTestEnvironment):
     env.source.create("data")
     env.backup(at=0)
-    env.shell("zfs list -H -o name -t bookmark {} | xargs -n1 zfs destroy".format(env.source.name("data")))
+    env.shell("zfs list -H -o name -t bookmark -d 1 {} | xargs -n1 zfs destroy".format(env.source.name("data")))
     assert env.source.bookmarks("data") == []
 
     env.backup("--allow-empty", at=1)
@@ -93,7 +118,7 @@ def test_bookmark_of_another_snapshot_is_ignored(env: ZfsTestEnvironment):
     """The bookmark has the correct name, but it was made from another snapshot."""
     env.source.create("data")
     env.backup(at=0)
-    bookmark_name = env.shell("zfs list -H -o name -t bookmark " + env.source.name("data")).strip()
+    bookmark_name = env.shell("zfs list -H -o name -t bookmark -d 1 " + env.source.name("data")).strip()
     env.source.snapshot("data@other")
     env.shell("zfs destroy {bookmark}; zfs bookmark {other_snapshot} {bookmark}".format(
         bookmark=bookmark_name, other_snapshot=env.source.name("data@other")))

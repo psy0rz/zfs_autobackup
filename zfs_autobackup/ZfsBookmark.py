@@ -1,12 +1,34 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .ZfsPointInTime import ZfsPointInTime
+
+if TYPE_CHECKING:
+    from .ZfsNode import ZfsNode
+    from .ZfsSnapshot import ZfsSnapshot
 
 
 class ZfsBookmark(ZfsPointInTime):
     """A ZFS bookmark"""
+
+    def __init__(self, zfs_node: ZfsNode, name: str, force_exists: bool | None = None) -> None:
+        super().__init__(zfs_node, name, force_exists)
+
+        # only known if we made the bookmark during this run
+        self.bookmarked_snapshot: ZfsSnapshot | None = None
+
+    def find_bookmarked_snapshot(self) -> ZfsSnapshot | None:
+        """The snapshot that this bookmark was made from. None if it doesn't exist anymore, or has another name."""
+
+        if self.bookmarked_snapshot is not None:
+            return self.bookmarked_snapshot if self.bookmarked_snapshot.exists else None
+
+        snapshot = self.parent.find_snapshot(self)
+        if snapshot is not None and snapshot.exists and snapshot.guid_matches(self):
+            return snapshot
+
+        return None
 
     @property
     def prefix(self) -> str:

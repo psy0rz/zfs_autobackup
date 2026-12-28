@@ -12,8 +12,8 @@ COMPRESS_CMDS: dict[str, dict[str, Any]] = {
     'gzip': {
         'cmd': 'gzip',
         'args': ['-3'],
-        'dcmd': 'zcat',
-        'dargs': [],
+        'dcmd': 'gzip',  # not zcat: on OmniOS that only accepts .Z files
+        'dargs': ['-dc'],
     },
     'pigz-fast': {
         'cmd': 'pigz',

@@ -140,7 +140,9 @@ def test_clones_with_origins_below_each_other(env: ZfsTestEnvironment):
     env.source.create("q/x")
     env.source.snapshot("q/x@base")
     env.source.clone("q/x@base", "p")
-    env.shell("zfs rename {} {}".format(env.source.name("old_p/y"), env.source.name("p/y")))
+    # OmniOS can't rename it below another dataset while it's mounted
+    env.shell("zfs unmount {old_name}; zfs rename {old_name} {new_name}; zfs mount {new_name}".format(
+        old_name=env.source.name("old_p/y"), new_name=env.source.name("p/y")))
     env.source.clone("q/x@base", "a_clone")
 
     assert env.backup(at=0).count("Cannot replicate as clone") == 1

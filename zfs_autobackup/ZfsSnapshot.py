@@ -4,10 +4,10 @@ from typing import TYPE_CHECKING, Iterator, Sequence, cast
 
 from .CmdPipe import CmdPipe
 from .ExecuteNode import CommandPart, ExecuteError
+from .ZfsBookmark import ZfsBookmark
 from .ZfsPointInTime import ZfsPointInTime
 
 if TYPE_CHECKING:
-    from .ZfsBookmark import ZfsBookmark
     from .ZfsContainer import ZfsContainer
 
 
@@ -61,6 +61,19 @@ class ZfsSnapshot(ZfsPointInTime):
                              need to know snapshot names)
         :param send_pipes: output cmd array that will be added to actual zfs send command. (e.g. mbuffer or compression program)
         """
+        if (isinstance(prev_snapshot, ZfsBookmark) and not resume_token and (send_properties or show_progress)
+                and not self.zfs_node.bookmark_supports_all_send_options):
+            # the snapshot itself has no limitations, so use that if it still exists
+            bookmarked_snapshot = prev_snapshot.find_bookmarked_snapshot()
+            if bookmarked_snapshot is not None:
+                prev_snapshot = bookmarked_snapshot
+            else:
+                if send_properties:
+                    self.warning("Sending without properties: this version of ZFS can't send them if only the bookmark "
+                                 "of the common snapshot exists. (--no-bookmarks keeps the snapshot instead)")
+                send_properties = False
+                show_progress = False
+
         # build source command
         cmd: list[CommandPart] = []
 
@@ -241,6 +254,7 @@ class ZfsSnapshot(ZfsPointInTime):
             return None
 
         bookmark = self.zfs_node.get_bookmark(bookmark_name, force_exists=True)
+        bookmark.bookmarked_snapshot = self
         self.parent.cache_snapshot_bookmark(bookmark)
         return bookmark
 

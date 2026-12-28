@@ -111,9 +111,9 @@ class ZfsCheck(CliBase):
         clone_name = get_tmp_clone_name(snapshot)
         clone = snapshot.clone(clone_name)
 
-        # TODO: add smartos location to this list as well
         locations = [
-            "/dev/zvol/" + clone_name
+            "/dev/zvol/" + clone_name,
+            "/dev/zvol/dsk/" + clone_name,  # OmniOS and SmartOS
         ]
 
         clone.debug("Waiting for /dev entry to appear in: {}".format(locations))

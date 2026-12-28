@@ -186,8 +186,13 @@ def test_missing_snapshot(env: ZfsTestEnvironment, capsys: pytest.CaptureFixture
 def run_with_broken_pipe(snapshot: str) -> None:
     """Run zfs-check, while the reader of its output stops when the hashing starts. Use --debug, because the extra output
     during the cleanup is a problem if SIGPIPE isn't handled correctly."""
-    subprocess.run("{} -m zfs_autobackup.ZfsCheck {} --debug | grep -m1 'Hashing '".format(sys.executable, snapshot),
-                   shell=True, check=True, cwd=str(Path(__file__).parent.parent))
+    # NOTE: not with a shell pipe, because the shell of OmniOS doesn't wait until zfs-check is done with its cleanup.
+    with subprocess.Popen([sys.executable, "-m", "zfs_autobackup.ZfsCheck", snapshot, "--debug"],
+                          stdout=subprocess.PIPE, universal_newlines=True,
+                          cwd=str(Path(__file__).parent.parent)) as zfs_check_process:
+        assert zfs_check_process.stdout is not None
+        # this stops reading at the first match, and the end of the with block closes the pipe and waits
+        assert any("Hashing " in line for line in zfs_check_process.stdout), "The hashing never started"
 
 
 def test_broken_pipe_unmounts_filesystem_snapshot(env: ZfsTestEnvironment, filesystem_snapshot: str):

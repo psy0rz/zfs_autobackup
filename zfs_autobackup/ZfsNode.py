@@ -45,6 +45,7 @@ class ZfsNode(ExecuteNode):
 
         self._supported_send_options: list[str] | None = None
         self._supported_recv_options: list[str] | None = None
+        self._bookmark_supports_all_send_options: bool | None = None
 
         self.exclude_snapshot_patterns = exclude_snapshot_patterns
 
@@ -101,6 +102,20 @@ class ZfsNode(ExecuteNode):
                     supported_options.append(option)
             self._supported_send_options = supported_options
         return self._supported_send_options
+
+    @property
+    def bookmark_supports_all_send_options(self) -> bool:
+        """Can zfs send use -p, -v and -P if the incremental base is a bookmark? The zfs of OmniOS refuses that."""
+
+        if self._bookmark_supports_all_send_options is None:
+            # NOTE: a missing dataset gives the same exit code, so we need to look at the message.
+            (_, error_lines, _) = cast("tuple[list[str], list[str], int | None]", self.run(
+                ["zfs", "send", "-p", "-i", "#zfs_autobackup_option_test", "zfs_autobackup_option_test@test"],
+                readonly=True, hide_errors=True, valid_exitcodes=[0, 1], return_all=True))
+            self._bookmark_supports_all_send_options = not any(
+                "Unsupported flag" in error_line for error_line in error_lines)
+
+        return self._bookmark_supports_all_send_options
 
     @property
     def supported_recv_options(self) -> list[str]:
