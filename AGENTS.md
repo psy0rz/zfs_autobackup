@@ -29,9 +29,8 @@ to pytest:
 sudo ./regression/run_tests                        # all tests, with coverage (CI uses this script)
 sudo ./regression/run_tests -k test_incremental    # one test
 sudo ./regression/run_tests -n 0                   # not parallel
-./regression/run_tests_remote -k test_incremental  # the same, on the remote test machine (for example from macOS)
-TEST_HOST=root@freebsd-zfs ./regression/run_tests_remote --no-cov    # on the FreeBSD test machine
-./regression/run_tests_vm debian -k test_incremental   # the same, in a virtual machine on this computer
+./regression/run_tests_vm ubuntu -k test_incremental   # the same, in a virtual machine on this computer (also on macOS)
+TEST_HOST=root@testmachine ./regression/run_tests_remote -k test_incremental    # the same, on your own test machine
 python -m pytest regression/test_thinner.py        # without root and ZFS
 ```
 
@@ -43,10 +42,10 @@ python -m pytest regression/test_thinner.py        # without root and ZFS
   the same time.
 - If a run is killed, the next run removes the pools that stayed behind.
 - The `prepare_*` scripts can add a key to `/root/.ssh/authorized_keys`. They do not change `~/.ssh/config`.
-- `run_tests_remote` copies the working tree to `/root/zfs-autobackup` on `root@debian13-zfs` (or on `TEST_HOST`) with
-  `rsync --delete`. Then it runs `run_tests` there. You do not have to commit first.
+- `run_tests_remote` copies the working tree to `/root/zfs-autobackup` on `TEST_HOST` with `rsync --delete`. Then it runs
+  `run_tests` there. You do not have to commit first. There is no default host. You need SSH access as root to that host.
 - `rsync --delete` removes files that exist only on the remote side. Do not keep work there.
-- The host name and the virtualenv path are at the top of `run_tests_remote`. You need SSH access as root to that host.
+- Use `run_tests_vm ubuntu` as the standard way to test. Use another system only if the change needs it.
 - `run_tests_vm` does everything for a test in a virtual machine: it starts the machine (`start_anyvm`), prepares it
   (`prepare_<os>`, only if necessary) and runs the tests (`run_tests_remote`). It supports `debian`, `ubuntu`, `freebsd`
   and `omnios`. It needs [anyvm](https://github.com/anyvm-org/anyvm).

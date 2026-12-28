@@ -1,14 +1,21 @@
 #!/bin/bash
 
-# Copy the working tree to the test machine and run the pytest regression tests there. Arguments are passed to pytest.
-# Use TEST_HOST for another machine:
-#   TEST_HOST=root@freebsd-zfs ./regression/run_tests_remote
+# Copy the working tree to the test machine and run the pytest regression tests there. Arguments are passed to pytest:
+#   TEST_HOST=root@testmachine ./regression/run_tests_remote -k test_incremental
+#
+# Prepare the test machine first with one of the prepare_ scripts. Or use run_tests_vm, that does everything for you.
 
 set -e
 
-HOST=${TEST_HOST:-root@debian13-zfs}
+if [ -z "$TEST_HOST" ]; then
+    echo "Usage: TEST_HOST=root@testmachine $0 [PYTEST-ARGUMENTS]" >&2
+    echo "To test in a virtual machine, use run_tests_vm instead." >&2
+    exit 1
+fi
+
+HOST=$TEST_HOST
 DST=/root/zfs-autobackup
-# virtualenv on the remote host (created by PyCharm), has python and the needed modules
+# virtualenv on the remote host (created by the prepare_ scripts), has python and the needed modules
 REMOTE_VENV=/root/.virtualenvs/zfs_autobackup
 
 cd "$(dirname "$0")/.."

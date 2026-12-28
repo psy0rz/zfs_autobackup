@@ -135,7 +135,7 @@ def _recorded_changing_commands() -> Iterator[list[str]]:
 def why_zfs_is_unusable() -> str | None:
     """Returns the reason why we can't create pools on this machine, or None if we can."""
     if shutil.which("zpool") is None:
-        return "This test needs ZFS, but there is no zpool command. Use regression/run_tests_remote instead?"
+        return "This test needs ZFS, but there is no zpool command. Use regression/run_tests_vm instead?"
     if os.geteuid() != 0:
         return "This test needs root, to create ZFS pools."
     return None
