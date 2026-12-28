@@ -5,7 +5,7 @@
 [![Tests on FreeBSD](https://github.com/psy0rz/zfs_autobackup/actions/workflows/regression-freebsd.yml/badge.svg?branch=master)](https://github.com/psy0rz/zfs_autobackup/actions/workflows/regression-freebsd.yml?query=branch%3Amaster)
 [![Tests on OmniOS](https://github.com/psy0rz/zfs_autobackup/actions/workflows/regression-omnios.yml/badge.svg?branch=master)](https://github.com/psy0rz/zfs_autobackup/actions/workflows/regression-omnios.yml?query=branch%3Amaster)
 
-[![Coverage Status](https://coveralls.io/repos/github/psy0rz/zfs_autobackup/badge.svg)](https://coveralls.io/github/psy0rz/zfs_autobackup)  [![Python Package](https://github.com/psy0rz/zfs_autobackup/actions/workflows/python-publish.yml/badge.svg)](https://pypi.org/project/zfs-autobackup/)
+[![Coverage Status](https://coveralls.io/repos/github/psy0rz/zfs_autobackup/badge.svg?branch=master)](https://coveralls.io/github/psy0rz/zfs_autobackup?branch=master)  [![Python Package](https://github.com/psy0rz/zfs_autobackup/actions/workflows/python-publish.yml/badge.svg)](https://pypi.org/project/zfs-autobackup/)
 [![CodeQL](https://github.com/psy0rz/zfs_autobackup/actions/workflows/codeql-analysis.yml/badge.svg)](https://github.com/psy0rz/zfs_autobackup/actions/workflows/codeql-analysis.yml)
 
 ## Introduction
@@ -59,10 +59,6 @@ Install it on one machine only. It reaches the other side over SSH, so it works 
     * Written in python and uses zfs-commands, no special 3rd party dependencies or compiled libraries needed.
 
 ## Getting started
-
-```sh
-pip install zfs-autobackup
-```
 
 Please look at our wiki to [Get started](https://github.com/psy0rz/zfs_autobackup/wiki).
 
