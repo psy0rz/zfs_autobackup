@@ -32,7 +32,7 @@ Install it on one machine only. It reaches the other side over SSH, so it works 
 
 ## Features
 
-* Works across operating systems: Tested with **Linux**, **FreeBSD/FreeNAS** and **SmartOS**.
+* Works across most operating systems that support ZFS
 * Low learning curve: no complex daemons or services, no additional software or networking needed.
 * Plays nicely with existing replication systems. (Like Proxmox HA)
 * Creates consistent snapshots. (takes all snapshots at once, atomically.)
