@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import os
+import platform
+import shutil
 import time
 
 import pytest
@@ -51,6 +53,10 @@ def test_custom_pipes_that_make_their_own_connection(env: ZfsTestEnvironment, ss
 
 @pytest.mark.parametrize("compressor", COMPRESS_CMDS)
 def test_compress(env: ZfsTestEnvironment, compressor: str):
+    # on the other systems a missing program is an error, otherwise nobody notices it
+    if compressor == "lzo" and platform.system() == "SunOS" and shutil.which("lzop") is None:
+        pytest.skip("OmniOS has no package for lzop")
+
     env.source.create("data")
     env.source.write("data")
     env.backup("--compress=" + compressor, at=0)

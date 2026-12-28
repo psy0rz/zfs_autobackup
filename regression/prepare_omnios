@@ -3,9 +3,7 @@
 # Prepare this OmniOS machine for the regression tests: install everything that the tests need.
 # Run it as root, on the machine itself. You can run it again, it only installs what is missing.
 #
-# For the virtual machine of start_anyvm:
-#   scp regression/prepare_omnios regression/prepare_ssh omnios-zfs-test:
-#   ssh omnios-zfs-test ./prepare_omnios
+# It needs prepare_ssh in the same directory. run_tests_vm uses it for the virtual machine.
 
 set -e
 
@@ -15,7 +13,7 @@ if ! grep -qs OmniOS /etc/release; then
 fi
 
 # Python, rsync, zstd, lz4 and xz are part of the default installation.
-# NOTE: there is no package for lzop, so the test of that compressor fails.
+# NOTE: there is no package for lzop, so the test of that compressor is skipped.
 PKG_EXIT_CODE=0
 pkg install --no-backup-be ooce/system/mbuffer ooce/compress/pigz || PKG_EXIT_CODE=$?
 # 4 means that everything is already installed

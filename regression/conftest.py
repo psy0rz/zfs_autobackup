@@ -20,8 +20,11 @@ def pytest_report_header() -> str:
     """Hook, called once at the start: returns an extra line for the header of the output."""
     if why_zfs_is_unusable():
         return "ZFS: not usable, only the tests without the env fixture will work"
-    zfs_version = subprocess.check_output(["zfs", "--version"], universal_newlines=True)
-    return "ZFS: " + " ".join(zfs_version.split())
+    version_command = subprocess.run(["zfs", "--version"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                     universal_newlines=True)
+    if version_command.returncode != 0:
+        return "ZFS: unknown version"  # OmniOS doesn't have this option
+    return "ZFS: " + " ".join(version_command.stdout.split())
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:

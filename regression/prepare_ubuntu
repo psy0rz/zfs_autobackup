@@ -3,7 +3,8 @@
 # Prepare this Ubuntu machine for the regression tests: install everything that the tests need, and load ZFS.
 # Run it as root, on the machine itself. You can run it again, it only installs what is missing.
 #
-# The CI uses it as well, see .github/workflows/regression-ubuntu.yml.
+# It needs prepare_ssh in the same directory. run_tests_vm uses it for the virtual machine, and the CI uses it as well,
+# see .github/workflows/regression-ubuntu.yml.
 
 set -e
 

@@ -31,6 +31,7 @@ sudo ./regression/run_tests -k test_incremental    # one test
 sudo ./regression/run_tests -n 0                   # not parallel
 ./regression/run_tests_remote -k test_incremental  # the same, on the remote test machine (for example from macOS)
 TEST_HOST=root@freebsd-zfs ./regression/run_tests_remote --no-cov    # on the FreeBSD test machine
+./regression/run_tests_vm debian -k test_incremental   # the same, in a virtual machine on this computer
 python -m pytest regression/test_thinner.py        # without root and ZFS
 ```
 
@@ -46,13 +47,13 @@ python -m pytest regression/test_thinner.py        # without root and ZFS
   `rsync --delete`. Then it runs `run_tests` there. You do not have to commit first.
 - `rsync --delete` removes files that exist only on the remote side. Do not keep work there.
 - The host name and the virtualenv path are at the top of `run_tests_remote`. You need SSH access as root to that host.
-- `./regression/start_anyvm omnios` starts a virtual machine with [anyvm](https://github.com/anyvm-org/anyvm), if it does
-  not run yet. The SSH name is `omnios-zfs-test`. Other systems work in the same way. All files of the virtual machines
-  are in `./vms`.
-- `prepare_debian`, `prepare_ubuntu`, `prepare_freebsd` and `prepare_omnios` install everything that the tests need. Run
-  them on the test machine itself. CI uses them too, except the OmniOS script. OmniOS has no package for `lzop`, so that
-  test fails there. FreeBSD and OmniOS do not get `xxhash`, so its test is skipped there.
-- To test on a prepared virtual machine, use `TEST_HOST=omnios-zfs-test ./regression/run_tests_remote --no-cov`.
+- `run_tests_vm` does everything for a test in a virtual machine: it starts the machine (`start_anyvm`), prepares it
+  (`prepare_<os>`, only if necessary) and runs the tests (`run_tests_remote`). It supports `debian`, `ubuntu`, `freebsd`
+  and `omnios`. It needs [anyvm](https://github.com/anyvm-org/anyvm).
+- The virtual machine keeps running. Its SSH name is `<os>-zfs-test`, and its files are in `./vms`.
+- The `prepare_<os>` scripts install everything that the tests need. You can also run them on your own test machine,
+  together with `prepare_ssh`. CI uses them too, except the OmniOS script.
+- OmniOS has no package for `lzop`. FreeBSD and OmniOS do not get `xxhash`. The tests for these are skipped there.
 - If you cannot run the tests, say so. Do not replace ZFS with mocks to make them run.
 
 ## Architecture

@@ -3,9 +3,8 @@
 # Prepare this Debian machine for the regression tests: install everything that the tests need, and load ZFS.
 # Run it as root, on the machine itself. You can run it again, it only installs what is missing.
 #
-# The CI uses it as well, see .github/workflows/regression-debian.yml. For the virtual machine of start_anyvm:
-#   scp regression/prepare_debian regression/prepare_ssh debian-zfs-test:
-#   ssh debian-zfs-test ./prepare_debian
+# It needs prepare_ssh in the same directory. run_tests_vm uses it for the virtual machine, and the CI uses it as well,
+# see .github/workflows/regression-debian.yml.
 
 set -e
 

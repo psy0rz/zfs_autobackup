@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+
+# Run the pytest regression tests in a virtual machine. This starts and prepares the virtual machine if that is
+# necessary, so the first run takes longer. Arguments after the name of the OS are passed to pytest:
+#   ./regression/run_tests_vm debian
+#   ./regression/run_tests_vm omnios -k test_incremental
+#
+# The virtual machine keeps running. To stop it: ssh debian-zfs-test poweroff
+# To use another release, start it yourself first: ./regression/start_anyvm debian --release 12
+
+set -e
+
+cd "$(dirname "$0")/.."
+
+OS_NAME=$1
+PREPARE_SCRIPT="regression/prepare_$OS_NAME"
+
+# prepare_ssh is not for an OS, the other prepare scripts use it
+if [ -z "$OS_NAME" ] || [ "$OS_NAME" = "ssh" ] || ! [ -e "$PREPARE_SCRIPT" ]; then
+    echo "Usage: $0 OS [PYTEST-ARGUMENTS]" >&2
+    echo "OS is one of:" $(ls regression/prepare_* | sed 's/.*prepare_//' | grep -vx ssh) >&2
+    exit 1
+fi
+shift
+
+SSH_NAME="$OS_NAME-zfs-test"
+./regression/start_anyvm "$OS_NAME"
+
+# Prepare again if the scripts are changed, or if they failed the last time.
+PREPARED_CHECKSUM_FILE=/root/.zfs_autobackup_prepared
+WANTED_CHECKSUM=$(cat "$PREPARE_SCRIPT" regression/prepare_ssh | cksum)
+PREPARED_CHECKSUM=$(ssh "$SSH_NAME" "cat $PREPARED_CHECKSUM_FILE 2> /dev/null || true")
+if [ "$PREPARED_CHECKSUM" != "$WANTED_CHECKSUM" ]; then
+    echo "Preparing $SSH_NAME"
+    scp -p "$PREPARE_SCRIPT" regression/prepare_ssh "$SSH_NAME:/root/"
+    echo "# Running $PREPARE_SCRIPT in VM.."
+    ssh "$SSH_NAME" "/root/prepare_$OS_NAME && echo '$WANTED_CHECKSUM' > $PREPARED_CHECKSUM_FILE"
+    echo "# VM prepared."
+fi
+
+# measuring the coverage is slow in a virtual machine
+TEST_HOST="$SSH_NAME" ./regression/run_tests_remote --no-cov "$@"
