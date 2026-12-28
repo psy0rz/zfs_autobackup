@@ -2,6 +2,7 @@
 
 [![Tests on Ubuntu](https://github.com/psy0rz/zfs_autobackup/actions/workflows/regression-ubuntu.yml/badge.svg?branch=master)](https://github.com/psy0rz/zfs_autobackup/actions/workflows/regression-ubuntu.yml?query=branch%3Amaster)
 [![Tests on Debian](https://github.com/psy0rz/zfs_autobackup/actions/workflows/regression-debian.yml/badge.svg?branch=master)](https://github.com/psy0rz/zfs_autobackup/actions/workflows/regression-debian.yml?query=branch%3Amaster)
+[![Tests on Alpine](https://github.com/psy0rz/zfs_autobackup/actions/workflows/regression-alpine.yml/badge.svg?branch=master)](https://github.com/psy0rz/zfs_autobackup/actions/workflows/regression-alpine.yml?query=branch%3Amaster)
 [![Tests on FreeBSD](https://github.com/psy0rz/zfs_autobackup/actions/workflows/regression-freebsd.yml/badge.svg?branch=master)](https://github.com/psy0rz/zfs_autobackup/actions/workflows/regression-freebsd.yml?query=branch%3Amaster)
 [![Tests on OmniOS](https://github.com/psy0rz/zfs_autobackup/actions/workflows/regression-omnios.yml/badge.svg?branch=master)](https://github.com/psy0rz/zfs_autobackup/actions/workflows/regression-omnios.yml?query=branch%3Amaster)
 

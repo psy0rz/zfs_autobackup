@@ -1,0 +1,37 @@
+# NOTE: this name is the text of the badge in README.md. Keep it the same as the release below.
+name: Alpine 3.24
+
+
+on: [ "push", "pull_request" ]
+
+
+
+jobs:
+  # In a virtual machine, in the same way as Debian. This tests with musl and busybox.
+  alpine-pytest:
+    name: pytest alpine-3.24
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v3.5.0
+
+      - name: Regression test
+        uses: vmactions/alpine-vm@bbc5d76bdbe2d3497bdd8c6c7f09c94aa01c785e  # v1.0.2
+        with:
+          release: "3.24"
+          copyback: false
+          # NOTE: this also restarts the VM after the prepare script. That is necessary, because the script upgrades the kernel.
+          cache-after-prepare: true
+          # The checksum prepares the VM again if only the scripts change: the text of "prepare" is a part of the cache key.
+          # (this version of alpine-vm has no cache-after-prepare-key-suffix yet)
+          prepare: |
+            # ${{ hashFiles('regression/prepare_alpine', 'regression/prepare_ssh') }}
+            ./regression/prepare_alpine
+          run: |
+            set -e
+            modprobe zfs
+            export PATH="/root/.virtualenvs/zfs_autobackup/bin:$PATH"
+            # only the Ubuntu job reports the coverage
+            ./regression/run_tests --no-cov

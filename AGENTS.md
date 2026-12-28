@@ -47,11 +47,12 @@ python -m pytest regression/test_thinner.py        # without root and ZFS
 - `rsync --delete` removes files that exist only on the remote side. Do not keep work there.
 - Use `run_tests_vm ubuntu` as the standard way to test. Use another system only if the change needs it.
 - `run_tests_vm` does everything for a test in a virtual machine: it starts the machine (`start_anyvm`), prepares it
-  (`prepare_<os>`, only if necessary) and runs the tests (`run_tests_remote`). It supports `debian`, `ubuntu`, `freebsd`
-  and `omnios`. It needs [anyvm](https://github.com/anyvm-org/anyvm).
+  (`prepare_<os>`, only if necessary) and runs the tests (`run_tests_remote`). It supports `alpine`, `debian`, `ubuntu`,
+  `freebsd` and `omnios`. It needs [anyvm](https://github.com/anyvm-org/anyvm).
 - The virtual machine keeps running. Its SSH name is `<os>-zfs-test`, and its files are in `./vms`.
 - The `prepare_<os>` scripts install everything that the tests need. You can also run them on your own test machine,
   together with `prepare_ssh`. CI uses them too.
+- Reboot the machine after `prepare_alpine`, because it can upgrade the kernel. `run_tests_vm` and the CI do this for you.
 - OmniOS has no package for `lzop`. FreeBSD and OmniOS do not get `xxhash`. The tests for these are skipped there.
 - If you cannot run the tests, say so. Do not replace ZFS with mocks to make them run.
 

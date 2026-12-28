@@ -1,0 +1,42 @@
+#!/bin/sh
+
+# Prepare this Alpine machine for the regression tests: install everything that the tests need, and load ZFS.
+# Run it as root, on the machine itself. You can run it again, it only installs what is missing.
+#
+# NOTE: reboot the machine after this. The ZFS module only works with the newest kernel, so this can upgrade the kernel.
+#
+# It needs prepare_ssh in the same directory. run_tests_vm uses it for the virtual machine, and the CI uses it as well,
+# see .github/workflows/regression-alpine.yml. Both do the reboot.
+
+# NOTE: a new Alpine has no bash yet, so this is a sh script.
+
+set -e
+
+. /etc/os-release
+if [ "$ID" != "alpine" ]; then
+    echo "This is not Alpine, but $ID" >&2
+    exit 1
+fi
+
+# The kernel module is a separate package for every kernel type, for example zfs-virt for 6.18.35-0-virt.
+KERNEL_TYPE=$(uname -r | sed 's/.*-//')
+
+apk update
+# NOTE: gzip is not installed, so that the tests use the one of busybox, just like on a normal Alpine machine.
+apk add zfs "zfs-$KERNEL_TYPE" zfs-udev bash lzop pigz zstd xz lz4 mbuffer rsync python3
+
+# The default device manager (mdev) doesn't make the /dev/zvol links, and zfs-check needs them.
+setup-devd udev
+# OpenRC doesn't see services that are installed in the same second as the last update of its cache. Without this, udev
+# sometimes doesn't start after a reboot.
+rc-update --update
+
+# load it after the reboot
+echo zfs > /etc/modules-load.d/zfs.conf
+
+"$(dirname "$0")/prepare_ssh"
+
+# the path that run_tests_remote and the CI use
+REGRESSION_VENV=/root/.virtualenvs/zfs_autobackup
+python3 -m venv "$REGRESSION_VENV"
+"$REGRESSION_VENV/bin/pip" install --disable-pip-version-check colorama xxhash pytest pytest-xdist pytest-cov
