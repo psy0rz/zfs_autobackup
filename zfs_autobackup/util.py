@@ -29,6 +29,11 @@ def get_tmp_clone_name(snapshot: ZfsSnapshot) -> str:
     return pool.name + "/" + tmp_name()
 
 
+def is_illumos() -> bool:
+    """is this program running on OmniOS or SmartOS?"""
+    return platform.system() == "SunOS"
+
+
 def output_redir() -> None:
     """use this after a BrokenPipeError to prevent further exceptions.
     Redirects stdout/err to /dev/null

@@ -6,6 +6,7 @@ import os
 import pytest
 
 from regression.zfs_test_environment import ZfsTestDatasets, ZfsTestEnvironment
+from zfs_autobackup.util import is_illumos
 
 
 def encryption_options(env: ZfsTestEnvironment, key_name: str) -> list[str]:
@@ -43,6 +44,9 @@ def encrypted_with(target: ZfsTestDatasets, dataset: str) -> str | None:
         "reencrypt_to_encrypted"])
 def test_encryption_modes(env: ZfsTestEnvironment, options: list[str], target_is_encrypted: bool,
                           plain_result: str | None, encrypted_result: str | None):
+    if is_illumos() and target_is_encrypted and plain_result is None:
+        pytest.skip("OmniOS can't receive a plain dataset below an encrypted one, so the user has to use --encrypt")
+
     env.source.create("plain")
     env.source.create("encrypted", *encryption_options(env, "source"))
     target = create_encrypted_target(env) if target_is_encrypted else env.target

@@ -307,14 +307,18 @@ class ZfsSnapshot(ZfsPointInTime):
                 self.error("cannot destroy: it's being held: {}".format(", ".join(other_holds)))
                 raise ExecuteError("Snapshot is being held")
 
-    def clone(self, name: str) -> ZfsContainer:
-        """clones this snapshot and returns ZfsContainer of the clone"""
+    def clone(self, name: str, set_properties: Sequence[str] = ()) -> ZfsContainer:
+        """clones this snapshot and returns ZfsContainer of the clone
+
+        :param set_properties: properties for the clone, for example "readonly=on"
+        """
 
         self.debug("Cloning to {}".format(name))
 
-        cmd = [
-            "zfs", "clone", self.name, name
-        ]
+        cmd = ["zfs", "clone"]
+        for set_property in set_properties:
+            cmd.extend(["-o", set_property])
+        cmd.extend([self.name, name])
 
         self.zfs_node.run(cmd=cmd, valid_exitcodes=[0])
 

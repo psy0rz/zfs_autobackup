@@ -1,0 +1,39 @@
+# NOTE: this name is the text of the badge in README.md. Keep it the same as the versions in the matrix.
+name: OmniOS r151054, r151060
+
+
+on: [ "push", "pull_request" ]
+
+
+
+jobs:
+  # In a virtual machine, in the same way as Debian. This is also the nearest thing to SmartOS.
+  omnios-pytest:
+    strategy:
+      fail-fast: false
+      matrix:
+        # the LTS release and the latest stable release
+        release: [ "r151054", "r151060" ]
+
+    name: pytest omnios-${{ matrix.release }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v3.5.0
+
+      - name: Regression test
+        uses: vmactions/omnios-vm@aeee92416495d9685b2997d954f6b063ae5b832d  # v1.3.8
+        with:
+          release: ${{ matrix.release }}
+          copyback: false
+          cache-after-prepare: true
+          # Without this, the VM is not prepared again if only the script changes.
+          cache-after-prepare-key-suffix: ${{ hashFiles('regression/prepare_omnios', 'regression/prepare_ssh') }}
+          prepare: ./regression/prepare_omnios
+          run: |
+            set -e
+            export PATH="/root/.virtualenvs/zfs_autobackup/bin:$PATH"
+            # only the Ubuntu job reports the coverage
+            ./regression/run_tests --no-cov

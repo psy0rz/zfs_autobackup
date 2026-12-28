@@ -91,7 +91,12 @@ class ZfsCheck(CliBase):
         mnt = "/tmp/" + tmp_name()
         self.debug("Create temporary mount point {}".format(mnt))
         self.node.run(["mkdir", mnt])
-        snapshot.mount(mnt)
+        if is_illumos():
+            # this can't mount a snapshot, so mount a temporary clone of it
+            clone = snapshot.clone(get_tmp_clone_name(snapshot), ["mountpoint=legacy", "readonly=on"])
+            clone.mount(mnt)
+        else:
+            snapshot.mount(mnt)
         return mnt
 
     def cleanup_zfs_filesystem(self, snapshot: ZfsSnapshot) -> None:
@@ -102,6 +107,8 @@ class ZfsCheck(CliBase):
             # also if it was never mounted, because we were interrupted before that
             self.debug("Cleaning up temporary mount point")
             self.node.run(["rmdir", mnt], hide_errors=True, valid_exitcodes=[])
+            if is_illumos():
+                self.node.get_container(get_tmp_clone_name(snapshot)).destroy()
 
     # NOTE: https://www.google.com/search?q=Mount+Path+Limit+freebsd
     # Freebsd has limitations regarding path length, so we have to clone it so the part stays sort

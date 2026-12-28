@@ -51,7 +51,7 @@ python -m pytest regression/test_thinner.py        # without root and ZFS
   and `omnios`. It needs [anyvm](https://github.com/anyvm-org/anyvm).
 - The virtual machine keeps running. Its SSH name is `<os>-zfs-test`, and its files are in `./vms`.
 - The `prepare_<os>` scripts install everything that the tests need. You can also run them on your own test machine,
-  together with `prepare_ssh`. CI uses them too, except the OmniOS script.
+  together with `prepare_ssh`. CI uses them too.
 - OmniOS has no package for `lzop`. FreeBSD and OmniOS do not get `xxhash`. The tests for these are skipped there.
 - If you cannot run the tests, say so. Do not replace ZFS with mocks to make them run.
 

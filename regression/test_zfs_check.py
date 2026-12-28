@@ -133,8 +133,11 @@ def test_xxh64_without_module(capsys: pytest.CaptureFixture, tmp_path: Path, mon
 # ---- snapshots
 
 
-def mounted_snapshots(env: ZfsTestEnvironment) -> list[str]:
-    return [line for line in env.shell("mount").splitlines() if line.startswith(env.source.pool_name) and "@" in line]
+def temporary_mounts(env: ZfsTestEnvironment) -> list[str]:
+    """Snapshots that are still mounted, and temporary clones that still exist. (OmniOS mounts a clone instead)"""
+    mounted_snapshots = [line for line in env.shell("mount").splitlines()
+                         if line.startswith(env.source.pool_name) and "@" in line]
+    return mounted_snapshots + [dataset for dataset in env.source.datasets() if dataset != "data"]
 
 
 @pytest.fixture
@@ -163,7 +166,7 @@ def test_filesystem_snapshot(env: ZfsTestEnvironment, filesystem_snapshot: str, 
     assert run_zfs_check(capsys, filesystem_snapshot, "--check=" + str(hashes_path)) == (
         1, ["file: Chunk 0 failed: {} {}".format(sha1(b"other"), sha1(b"correct"))])
 
-    assert mounted_snapshots(env) == []
+    assert temporary_mounts(env) == []
 
 
 def test_volume_snapshot(env: ZfsTestEnvironment, volume_snapshot: str, capsys: pytest.CaptureFixture, tmp_path: Path):
@@ -197,7 +200,7 @@ def run_with_broken_pipe(snapshot: str) -> None:
 
 def test_broken_pipe_unmounts_filesystem_snapshot(env: ZfsTestEnvironment, filesystem_snapshot: str):
     run_with_broken_pipe(filesystem_snapshot)
-    assert mounted_snapshots(env) == []
+    assert temporary_mounts(env) == []
 
 
 def test_broken_pipe_destroys_volume_clone(env: ZfsTestEnvironment, volume_snapshot: str):
@@ -235,5 +238,5 @@ def test_broken_pipe_at_every_line(env: ZfsTestEnvironment, filesystem_snapshot:
             ZfsCheck(arguments, print_arguments=False).run()
 
         assert breaking_stdout.is_broken
-        assert mounted_snapshots(env) == [], "Still mounted after a broken pipe at: " + line
+        assert temporary_mounts(env) == [], "Still mounted after a broken pipe at: " + line
         assert not os.path.exists("/tmp/" + tmp_name()), "Directory still exists after a broken pipe at: " + line

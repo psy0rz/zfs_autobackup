@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, cast
 
 from .ExecuteNode import ExecuteError
+from .util import is_illumos
 
 if TYPE_CHECKING:
     from .ZfsNode import ZfsNode
@@ -252,12 +253,16 @@ class ZfsDataset:
         self._properties = None
 
     def mount(self, mount_point: str) -> None:
-        """Mount the container or snapshot at mount_point, if it is a filesystem."""
+        """Mount the container or snapshot at mount_point, if it is a filesystem. (only for a local node)
+
+        OmniOS can't mount a snapshot, and only mounts a container that has mountpoint=legacy.
+        """
 
         self.debug("Mounting")
 
+        filesystem_type_option = "-Fzfs" if is_illumos() else "-tzfs"
         cmd = [
-            "mount", "-tzfs", self.name, mount_point
+            "mount", filesystem_type_option, self.name, mount_point
         ]
 
         self.zfs_node.run(cmd=cmd, valid_exitcodes=[0])
