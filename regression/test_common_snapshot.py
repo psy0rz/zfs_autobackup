@@ -2,8 +2,6 @@
 can't be used. On the target always with a hold."""
 from __future__ import annotations
 
-import shutil
-
 import pytest
 
 from regression.zfs_test_environment import ZfsTestEnvironment
@@ -36,18 +34,17 @@ def test_pool_without_bookmark_support_uses_hold(env: ZfsTestEnvironment, side_w
 def test_failing_bookmark_falls_back_to_hold(env: ZfsTestEnvironment, monkeypatch: pytest.MonkeyPatch):
     """For example if the user has no permission to make bookmarks. (see zfs allow)"""
     # the real zfs command, but it refuses to make bookmarks
-    env.shell("mkdir {directory}/bin; install -m 755 /dev/stdin {directory}/bin/zfs <<'END'\n"
-              "#!/bin/sh\n"
-              "[ \"$1\" != bookmark ] || {{ echo 'cannot create bookmark: permission denied' >&2; exit 1; }}\n"
-              "exec {zfs} \"$@\"\n"
-              "END".format(directory=env.directory, zfs=shutil.which("zfs")))
+    wrapper_directory = env.write_command_wrapper(
+        "zfs",
+        "[ \"$1\" != bookmark ] || { echo 'cannot create bookmark: permission denied' >&2; exit 1; }\n"
+        "exec \"$REAL_COMMAND\" \"$@\"\n")
     env.source.create("data")
     env.source.snapshot("data", at=0)
     env.source.snapshot("data", at=1)
     options = ["--allow-empty", "--keep-source=0"]
 
     with monkeypatch.context() as without_bookmark_permission:
-        without_bookmark_permission.setenv("PATH", env.directory + "/bin", prepend=":")
+        without_bookmark_permission.setenv("PATH", wrapper_directory, prepend=":")
 
         # it shouldn't try it again for every snapshot. (--test can't know that it will fail)
         output = env.backup(*options, at=2, predictable=False)

@@ -523,6 +523,20 @@ class ZfsTestEnvironment:
         """For special cases. Use name() of source and target to get the real names."""
         return run_shell_command(command)
 
+    def write_command_wrapper(self, command_name: str, script: str) -> str:
+        """Make a shell script with the name of an existing command, to simulate errors of that command.
+
+        :param script: can use "$REAL_COMMAND" to run the existing command
+        :return: the directory of the wrapper, to put in the PATH
+        """
+        wrapper_directory = os.path.join(self.directory, "bin")
+        os.makedirs(wrapper_directory, exist_ok=True)
+        wrapper_path = os.path.join(wrapper_directory, command_name)
+        with open(wrapper_path, "w") as wrapper_file:
+            wrapper_file.write("#!/bin/sh\nREAL_COMMAND={}\n{}".format(shutil.which(command_name), script))
+        os.chmod(wrapper_path, 0o755)
+        return wrapper_directory
+
     def describe(self) -> str:
         return self.source.describe() + "\n" + self.target.describe()
 

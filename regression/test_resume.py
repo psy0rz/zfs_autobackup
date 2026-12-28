@@ -1,6 +1,4 @@
 """Resuming or aborting an interrupted transfer, and other transfer errors."""
-import shutil
-
 import pytest
 
 from regression.zfs_test_environment import ZfsTestEnvironment
@@ -42,16 +40,15 @@ def test_resume_clone(env: ZfsTestEnvironment):
 def test_ssh_failure_does_not_abort_the_resume(env: ZfsTestEnvironment, monkeypatch: pytest.MonkeyPatch):
     """If ssh fails while checking the resume token, we don't know if it's still valid. So keep it for the next run."""
     # the real ssh command, but it fails for the command that checks the token
-    env.shell("mkdir {directory}/bin; install -m 755 /dev/stdin {directory}/bin/ssh <<'END'\n"
-              "#!/bin/sh\n"
-              "case \"$*\" in *'zfs send -t '*' -n '*) echo 'ssh: connection failed' >&2; exit 255;; esac\n"
-              "exec {ssh} \"$@\"\n"
-              "END".format(directory=env.directory, ssh=shutil.which("ssh")))
+    wrapper_directory = env.write_command_wrapper(
+        "ssh",
+        "case \"$*\" in *'zfs send -t '*' -n '*) echo 'ssh: connection failed' >&2; exit 255;; esac\n"
+        "exec \"$REAL_COMMAND\" \"$@\"\n")
     env.source.create("data")
     env.leave_partial_receive("data", at=0)
 
     with monkeypatch.context() as failing_ssh:
-        failing_ssh.setenv("PATH", env.directory + "/bin", prepend=":")
+        failing_ssh.setenv("PATH", wrapper_directory, prepend=":")
         assert "SSH failed" in env.backup("--ssh-source=localhost", at=1, fails=True)
 
     assert env.target.name("data") + " (new, resuming)\n" in env.backup("--ssh-source=localhost", at=2)
@@ -148,12 +145,11 @@ def test_abort_while_overwriting_an_existing_dataset(env: ZfsTestEnvironment, is
 def test_ignore_transfer_errors(env: ZfsTestEnvironment, monkeypatch: pytest.MonkeyPatch):
     """Sometimes zfs recv returns an error, while the snapshot was received correctly."""
     # the real zfs command, but with another exit code
-    env.shell("mkdir {directory}/bin; install -m 755 /dev/stdin {directory}/bin/zfs <<'END'\n"
-              "#!/bin/sh\n"
-              "{zfs} \"$@\" || exit $?\n"
-              "[ \"$1\" != recv ]\n"
-              "END".format(directory=env.directory, zfs=shutil.which("zfs")))
-    monkeypatch.setenv("PATH", env.directory + "/bin", prepend=":")
+    wrapper_directory = env.write_command_wrapper(
+        "zfs",
+        "\"$REAL_COMMAND\" \"$@\" || exit $?\n"
+        "[ \"$1\" != recv ]\n")
+    monkeypatch.setenv("PATH", wrapper_directory, prepend=":")
     env.source.create("data")
 
     env.backup(at=0, fails=True, predictable=False)
