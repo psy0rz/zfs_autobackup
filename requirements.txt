@@ -1,5 +1,0 @@
-colorama
-coverage
-pytest
-pytest-xdist
-pytest-cov

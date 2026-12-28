@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
-# Run the pytest regression tests in parallel, on this machine. Arguments are passed to pytest:
+# Run the pytest regression tests in parallel, on this machine. Prepare the machine first with one of the prepare_
+# scripts. Arguments are passed to pytest:
 #   ./regression/run_tests -k test_incremental
 #   ./regression/run_tests -n 0                   # not parallel
 
@@ -11,16 +12,6 @@ cd "$(dirname "$0")/.."
 if [ "$(id -u)" != "0" ]; then
     echo "Need root to do proper zfs testing" >&2
     exit 1
-fi
-
-# test_ssh.py needs ssh access to localhost
-if ! [ -e /root/.ssh/id_rsa ]; then
-    mkdir -p -m 700 /root/.ssh
-    ssh-keygen -t rsa -f /root/.ssh/id_rsa -P ''
-fi
-# an existing key doesn't always have access yet
-if ! grep -qsxFf /root/.ssh/id_rsa.pub /root/.ssh/authorized_keys; then
-    cat /root/.ssh/id_rsa.pub >> /root/.ssh/authorized_keys
 fi
 
 exec python3 -m pytest -n auto --cov=zfs_autobackup --cov-branch "$@"

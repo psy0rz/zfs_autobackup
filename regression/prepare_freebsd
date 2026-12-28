@@ -1,0 +1,34 @@
+#!/bin/sh
+
+# Prepare this FreeBSD machine for the regression tests: install everything that the tests need, and load ZFS.
+# Run it as root, on the machine itself. You can run it again, it only installs what is missing.
+#
+# The CI uses it as well, see .github/workflows/regression-freebsd.yml. For the virtual machine of start_anyvm:
+#   scp regression/prepare_freebsd regression/prepare_ssh freebsd-zfs-test:
+#   ssh freebsd-zfs-test ./prepare_freebsd
+
+# NOTE: a new FreeBSD has no bash yet, so this is a sh script.
+
+set -e
+
+if [ "$(uname -s)" != "FreeBSD" ]; then
+    echo "This is not FreeBSD, but $(uname -s)" >&2
+    exit 1
+fi
+
+# also after a reboot
+sysrc zfs_enable=YES
+kldload -n zfs
+
+export ASSUME_ALWAYS_YES=yes
+pkg install python3 bash rsync mbuffer lzop pigz liblz4
+# pytest-cov needs sqlite3, which is a separate package for every python version
+pkg install "py$(python3 -c 'import sys; print("%d%d" % sys.version_info[:2])')-sqlite3"
+
+"$(dirname "$0")/prepare_ssh"
+
+# the path that run_tests_remote and the CI use
+REGRESSION_VENV=/root/.virtualenvs/zfs_autobackup
+python3 -m venv "$REGRESSION_VENV"
+"$REGRESSION_VENV/bin/pip" install --disable-pip-version-check colorama pytest pytest-xdist pytest-cov
+# NOTE: xxhash is not installed, because pip has to compile it here. Its test is skipped.

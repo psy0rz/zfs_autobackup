@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+
+# Prepare this OmniOS machine for the regression tests: install everything that the tests need.
+# Run it as root, on the machine itself. You can run it again, it only installs what is missing.
+#
+# For the virtual machine of start_anyvm:
+#   scp regression/prepare_omnios regression/prepare_ssh omnios-zfs-test:
+#   ssh omnios-zfs-test ./prepare_omnios
+
+set -e
+
+if ! grep -qs OmniOS /etc/release; then
+    echo "This is not OmniOS, but $(uname -s)" >&2
+    exit 1
+fi
+
+# Python, rsync, zstd, lz4 and xz are part of the default installation.
+# NOTE: there is no package for lzop, so the test of that compressor fails.
+PKG_EXIT_CODE=0
+pkg install --no-backup-be ooce/system/mbuffer ooce/compress/pigz || PKG_EXIT_CODE=$?
+# 4 means that everything is already installed
+if [ "$PKG_EXIT_CODE" != 0 ] && [ "$PKG_EXIT_CODE" != 4 ]; then
+    exit "$PKG_EXIT_CODE"
+fi
+
+"$(dirname "$0")/prepare_ssh"
+
+# the path that run_tests_remote uses
+REGRESSION_VENV=/root/.virtualenvs/zfs_autobackup
+python3 -m venv "$REGRESSION_VENV"
+"$REGRESSION_VENV/bin/pip" install --disable-pip-version-check colorama pytest pytest-xdist pytest-cov
+# NOTE: xxhash is not installed, because pip has to compile it here. Its test is skipped.

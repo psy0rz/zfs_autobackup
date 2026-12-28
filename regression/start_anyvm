@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+
+# Start a virtual machine to test on, with anyvm (https://github.com/anyvm-org/anyvm). Does nothing if it already runs.
+#   ./regression/start_anyvm omnios
+#   ./regression/start_anyvm freebsd --release 14.5    # extra arguments are passed to anyvm
+#
+# After that you can log in with the name of the OS:
+#   ssh omnios-zfs-test
+#
+# All the files of the virtual machines are in ./vms. The changes on their disks are kept.
+# To stop one: ssh omnios-zfs-test poweroff
+
+set -e
+
+if [ $# -eq 0 ] || [[ "$1" == -* ]]; then
+    echo "Usage: $0 OS [ANYVM-OPTIONS]    (for example: $0 omnios)" >&2
+    exit 1
+fi
+
+OS_NAME=$1
+shift
+SSH_NAME="$OS_NAME-zfs-test"
+
+cd "$(dirname "$0")/.."
+
+if ! command -v anyvm > /dev/null; then
+    echo "anyvm is not installed. On macOS: brew install anyvm-org/tap/anyvm" >&2
+    exit 1
+fi
+
+if ssh -o BatchMode=yes -o ConnectTimeout=10 -o ConnectionAttempts=1 "$SSH_NAME" true 2> /dev/null; then
+    echo "Already running: ssh $SSH_NAME"
+    exit 0
+fi
+
+# Every OS always gets the same port. anyvm makes one ssh config file per port, so with another port an old file with
+# the same ssh name would stay behind.
+SSH_PORT=$((20000 + $(printf '%s' "$OS_NAME" | cksum | cut -d ' ' -f 1) % 10000))
+
+# NOTE: the ssh keys of the anyvm images are public, so only listen on localhost.
+anyvm --os "$OS_NAME" --data-dir "$PWD/vms" --ssh-name "$SSH_NAME" --ssh-port "$SSH_PORT" \
+    --loopback-only --vnc off --detach "$@"
+
+# anyvm can succeed without a working ssh name, for example if ssh offers too many other keys first
+if ! ssh -o BatchMode=yes "$SSH_NAME" true; then
+    echo "The virtual machine is started, but 'ssh $SSH_NAME' does not work" >&2
+    exit 1
+fi
+echo "Started: ssh $SSH_NAME"

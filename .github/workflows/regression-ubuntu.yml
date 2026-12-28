@@ -21,28 +21,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v3.5.0
 
-      - name: Install packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y zfsutils-linux lzop pigz zstd gzip xz-utils lz4 mbuffer python3-venv
-
-      # since Ubuntu 26.04 this is not a part of the normal kernel packages anymore
-      - name: Install ZFS kernel module
-        run: |
-          modinfo zfs > /dev/null || sudo apt-get install -y "linux-main-modules-zfs-$(uname -r)"
-          sudo modprobe zfs
-
-      - name: Install Python modules
-        run: |
-          sudo python3 -m venv /opt/regression_venv
-          sudo /opt/regression_venv/bin/pip install colorama xxhash pytest pytest-xdist pytest-cov coveralls
+      - name: Prepare
+        run: sudo ./regression/prepare_ubuntu
 
       - name: Regression test
-        run: sudo env "PATH=/opt/regression_venv/bin:$PATH" ./regression/run_tests
+        run: sudo env "PATH=/root/.virtualenvs/zfs_autobackup/bin:$PATH" ./regression/run_tests
 
       # only one job should report the coverage
       - name: Coveralls
         if: matrix.runner == 'ubuntu-24.04'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: /opt/regression_venv/bin/coveralls --service=github || true
+        # this does not run as root, so it cannot use the virtualenv of the tests
+        run: |
+          python3 -m venv "$RUNNER_TEMP/coveralls_venv"
+          "$RUNNER_TEMP/coveralls_venv/bin/pip" install coveralls
+          "$RUNNER_TEMP/coveralls_venv/bin/coveralls" --service=github || true

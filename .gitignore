@@ -11,6 +11,7 @@ __pycache__
 *.pyc
 python2.env
 venv
+/vms
 .idea
 password.sh
 .DS_Store

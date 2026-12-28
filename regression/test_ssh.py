@@ -1,4 +1,4 @@
-"""Source and target over SSH. Needs root access to localhost with a key, see regression/run_tests."""
+"""Source and target over SSH. Needs root access to localhost with a key, see the regression/prepare_ scripts."""
 from __future__ import annotations
 
 import pytest

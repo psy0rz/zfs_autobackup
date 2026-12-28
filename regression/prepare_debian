@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+
+# Prepare this Debian machine for the regression tests: install everything that the tests need, and load ZFS.
+# Run it as root, on the machine itself. You can run it again, it only installs what is missing.
+#
+# The CI uses it as well, see .github/workflows/regression-debian.yml. For the virtual machine of start_anyvm:
+#   scp regression/prepare_debian regression/prepare_ssh debian-zfs-test:
+#   ssh debian-zfs-test ./prepare_debian
+
+set -e
+
+. /etc/os-release
+if [ "$ID" != "debian" ]; then
+    echo "This is not Debian, but $ID" >&2
+    exit 1
+fi
+
+export DEBIAN_FRONTEND=noninteractive
+KERNEL_HEADERS_PACKAGE="linux-headers-$(uname -r)"
+
+echo "deb http://deb.debian.org/debian $VERSION_CODENAME contrib" > /etc/apt/sources.list.d/contrib.list
+apt-get update
+
+# Debian removes the headers of older kernels, so get them from the date that the image of the virtual machine was made.
+# NOTE: use the new image date if you update the version of debian-vm in the CI
+if ! apt-cache show "$KERNEL_HEADERS_PACKAGE" > /dev/null 2>&1; then
+    echo "deb [check-valid-until=no] http://snapshot.debian.org/archive/debian-security/20260815T000000Z $VERSION_CODENAME-security main" > /etc/apt/sources.list.d/kernel_headers.list
+    apt-get update
+fi
+
+# zfs-dkms compiles the kernel module, so the kernel headers have to be there first
+apt-get install -y "$KERNEL_HEADERS_PACKAGE" libc6-dev
+# the recommended packages contain a newer kernel, and it would compile the module for that one as well
+apt-get install -y --no-install-recommends zfs-dkms zfsutils-linux lzop pigz zstd gzip xz-utils lz4 mbuffer rsync python3-venv
+
+# also after a reboot
+echo zfs > /etc/modules-load.d/zfs.conf
+modprobe zfs
+
+"$(dirname "$0")/prepare_ssh"
+
+# the path that run_tests_remote and the CI use
+REGRESSION_VENV=/root/.virtualenvs/zfs_autobackup
+python3 -m venv "$REGRESSION_VENV"
+"$REGRESSION_VENV/bin/pip" install --disable-pip-version-check colorama xxhash pytest pytest-xdist pytest-cov

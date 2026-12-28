@@ -24,26 +24,14 @@ jobs:
           copyback: false
           # Saves the VM after the prepare script and restarts it. The next runs skip the prepare script, until it changes.
           cache-after-prepare: true
-          prepare: |
-            set -e
-            export DEBIAN_FRONTEND=noninteractive
-            echo "deb http://deb.debian.org/debian bookworm contrib" > /etc/apt/sources.list.d/contrib.list
-            # Debian removes the headers of older kernels, so get them from the date that the image of this VM was made.
-            # NOTE: use the new image date if you update the version of debian-vm
-            echo "deb [check-valid-until=no] http://snapshot.debian.org/archive/debian-security/20260815T000000Z bookworm-security main" > /etc/apt/sources.list.d/kernel_headers.list
-            apt-get update
-            # zfs-dkms compiles the kernel module, so the kernel headers have to be there first
-            apt-get install -y "linux-headers-$(uname -r)" libc6-dev
-            # the recommended packages contain a newer kernel, and it would compile the module for that one as well
-            apt-get install -y --no-install-recommends zfs-dkms zfsutils-linux lzop pigz zstd gzip xz-utils lz4 mbuffer python3-venv
-            # if this fails, the VM is not saved
-            modprobe zfs
-            python3 -m venv /opt/regression_venv
-            /opt/regression_venv/bin/pip install colorama pytest pytest-xdist pytest-cov
+          # Without this, the VM is not prepared again if only the script changes.
+          cache-after-prepare-key-suffix: ${{ hashFiles('regression/prepare_debian', 'regression/prepare_ssh') }}
+          # NOTE: this script contains the date of the VM image. Change it if you update the version of debian-vm.
+          prepare: ./regression/prepare_debian
           run: |
             set -e
             # again, because the VM was restarted
             modprobe zfs
-            export PATH="/opt/regression_venv/bin:$PATH"
+            export PATH="/root/.virtualenvs/zfs_autobackup/bin:$PATH"
             # only the Ubuntu job reports the coverage
             ./regression/run_tests --no-cov

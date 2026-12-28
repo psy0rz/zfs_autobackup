@@ -28,17 +28,12 @@ jobs:
           release: ${{ matrix.release }}
           copyback: false
           cache-after-prepare: true
-          prepare: |
-            set -e
-            export ASSUME_ALWAYS_YES=yes
-            pkg install python3 bash mbuffer lzop pigz liblz4
-            # pytest-cov needs sqlite3, which is a separate package for every python version
-            pkg install "py$(python3 -c 'import sys; print("%d%d" % sys.version_info[:2])')-sqlite3"
-            python3 -m venv /opt/regression_venv
-            /opt/regression_venv/bin/pip install colorama pytest pytest-xdist pytest-cov
+          # Without this, the VM is not prepared again if only the script changes.
+          cache-after-prepare-key-suffix: ${{ hashFiles('regression/prepare_freebsd', 'regression/prepare_ssh') }}
+          prepare: ./regression/prepare_freebsd
           run: |
             set -e
             kldload -n zfs
-            export PATH="/opt/regression_venv/bin:$PATH"
+            export PATH="/root/.virtualenvs/zfs_autobackup/bin:$PATH"
             # measuring the coverage is slow here, and only the Ubuntu job reports it
             ./regression/run_tests --no-cov

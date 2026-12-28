@@ -41,11 +41,18 @@ python -m pytest regression/test_thinner.py        # without root and ZFS
 - Each test has its own pools and its own directory, `/tmp/zfs_autobackup_test_<id>/`. You can start more than one run at
   the same time.
 - If a run is killed, the next run removes the pools that stayed behind.
-- `run_tests` can add a key to `/root/.ssh/authorized_keys`. It does not change `~/.ssh/config`.
+- The `prepare_*` scripts can add a key to `/root/.ssh/authorized_keys`. They do not change `~/.ssh/config`.
 - `run_tests_remote` copies the working tree to `/root/zfs-autobackup` on `root@debian13-zfs` (or on `TEST_HOST`) with
   `rsync --delete`. Then it runs `run_tests` there. You do not have to commit first.
 - `rsync --delete` removes files that exist only on the remote side. Do not keep work there.
 - The host name and the virtualenv path are at the top of `run_tests_remote`. You need SSH access as root to that host.
+- `./regression/start_anyvm omnios` starts a virtual machine with [anyvm](https://github.com/anyvm-org/anyvm), if it does
+  not run yet. The SSH name is `omnios-zfs-test`. Other systems work in the same way. All files of the virtual machines
+  are in `./vms`.
+- `prepare_debian`, `prepare_ubuntu`, `prepare_freebsd` and `prepare_omnios` install everything that the tests need. Run
+  them on the test machine itself. CI uses them too, except the OmniOS script. OmniOS has no package for `lzop`, so that
+  test fails there. FreeBSD and OmniOS do not get `xxhash`, so its test is skipped there.
+- To test on a prepared virtual machine, use `TEST_HOST=omnios-zfs-test ./regression/run_tests_remote --no-cov`.
 - If you cannot run the tests, say so. Do not replace ZFS with mocks to make them run.
 
 ## Architecture

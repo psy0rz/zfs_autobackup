@@ -13,7 +13,8 @@ REMOTE_VENV=/root/.virtualenvs/zfs_autobackup
 
 cd "$(dirname "$0")/.."
 
-rsync --delete -a . "$HOST:$DST"
+# vms contains the disk images of start_anyvm
+rsync --delete -a --exclude=/vms . "$HOST:$DST"
 
 # quote the arguments, because the remote shell parses them again
 QUOTED_ARGUMENTS=""

@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+
+# Prepare this Ubuntu machine for the regression tests: install everything that the tests need, and load ZFS.
+# Run it as root, on the machine itself. You can run it again, it only installs what is missing.
+#
+# The CI uses it as well, see .github/workflows/regression-ubuntu.yml.
+
+set -e
+
+. /etc/os-release
+if [ "$ID" != "ubuntu" ]; then
+    echo "This is not Ubuntu, but $ID" >&2
+    exit 1
+fi
+
+export DEBIAN_FRONTEND=noninteractive
+
+apt-get update
+apt-get install -y zfsutils-linux lzop pigz zstd gzip xz-utils lz4 mbuffer rsync python3-venv
+
+# since Ubuntu 26.04 the kernel module is not a part of the normal kernel packages anymore
+modinfo zfs > /dev/null || apt-get install -y "linux-main-modules-zfs-$(uname -r)"
+
+# also after a reboot
+echo zfs > /etc/modules-load.d/zfs.conf
+modprobe zfs
+
+"$(dirname "$0")/prepare_ssh"
+
+# the path that run_tests_remote and the CI use
+REGRESSION_VENV=/root/.virtualenvs/zfs_autobackup
+python3 -m venv "$REGRESSION_VENV"
+"$REGRESSION_VENV/bin/pip" install --disable-pip-version-check colorama xxhash pytest pytest-xdist pytest-cov
