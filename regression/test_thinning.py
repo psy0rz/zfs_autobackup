@@ -9,6 +9,7 @@ from regression.zfs_test_environment import DAY, YEAR, TimeOrName, ZfsTestEnviro
 
 
 def test_thinning(env: ZfsTestEnvironment):
+    """Our old snapshots are destroyed on both sides, but the snapshot that isn't ours should stay."""
     env.source.create("data")
     env.source.snapshot("data@other")
     env.backup("--allow-empty", at=0)

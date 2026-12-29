@@ -12,11 +12,13 @@ def log_everything(log_console: LogConsole) -> None:
 
 
 def test_without_color(capsys: pytest.CaptureFixture):
+    """Every level has its own prefix, and only errors go to stderr."""
     log_everything(LogConsole(show_debug=True, show_verbose=True, color=False))
     assert capsys.readouterr() == ("  verbose\n# debug\n  NOTE: warning\n", "! error\n")
 
 
 def test_with_color(capsys: pytest.CaptureFixture):
+    """The same text, but every level has its own color. The color is reset at the end of every line."""
     pytest.importorskip("colorama")  # it's optional
     log_everything(LogConsole(show_debug=True, show_verbose=True, color=True))
     assert capsys.readouterr() == ("\x1b[22m  verbose\x1b[0m\n"

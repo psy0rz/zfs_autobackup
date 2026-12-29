@@ -38,6 +38,7 @@ def write_file(path: Path, content: bytes) -> str:
     (BLOCK_A + BLOCK_B + PARTIAL_BLOCK, 10, [BLOCK_A + BLOCK_B + PARTIAL_BLOCK]),
 ], ids=["empty", "partial", "one_block", "two_blocks", "two_and_partial", "two_per_chunk", "chunk_bigger_than_file"])
 def test_block_hashes(tmp_path: Path, content: bytes, blocks_per_chunk: int, expected_chunks: list[bytes]):
+    """Every chunk gets one hash, also the incomplete one at the end. The same file should give no differences."""
     file_path = write_file(tmp_path / "file", content)
     block_hasher = BlockHasher(count=blocks_per_chunk, bs=BLOCK_SIZE)
 
@@ -108,6 +109,7 @@ def tree_path(tmp_path: Path) -> Path:
 
 
 def test_tree_hashes(tree_path: Path):
+    """Only normal files with content get hashes, with their path relative to the tree."""
     tree_hasher = TreeHasher(BlockHasher(count=1, bs=BLOCK_SIZE))
 
     hashes = list(tree_hasher.generate(str(tree_path)))
@@ -120,6 +122,7 @@ def test_tree_hashes(tree_path: Path):
 
 
 def test_compare_with_a_different_tree(tree_path: Path):
+    """One file has a different block, and another file is missing."""
     tree_hasher = TreeHasher(BlockHasher(count=1, bs=BLOCK_SIZE))
     hashes = sorted(tree_hasher.generate(str(tree_path)))
     write_file(tree_path / "directory" / "file", BLOCK_A + BLOCK_A)

@@ -8,6 +8,7 @@ from regression.zfs_test_environment import ZfsTestEnvironment
 
 
 def test_bookmark_replaces_hold(env: ZfsTestEnvironment):
+    """The normal situation: a bookmark on the source, and a hold on the target."""
     env.source.create("data")
     env.backup(at=0)
     env.backup("--allow-empty", at=1)
@@ -20,6 +21,7 @@ def test_bookmark_replaces_hold(env: ZfsTestEnvironment):
 
 @pytest.mark.parametrize("side_without_features", ["source", "target"])
 def test_pool_without_bookmark_support_uses_hold(env: ZfsTestEnvironment, side_without_features: str):
+    """Bookmarks are only used if both pools support them."""
     # disables all the features
     getattr(env, side_without_features).recreate("-d")
     env.source.create("data")
@@ -90,6 +92,7 @@ def test_bookmark_without_support_for_all_send_options(env: ZfsTestEnvironment, 
 
 
 def test_missing_bookmark_falls_back_to_snapshot(env: ZfsTestEnvironment):
+    """Somebody destroyed the bookmark, but the source still has the snapshot itself."""
     env.source.create("data")
     env.backup(at=0)
     env.shell("zfs list -H -o name -t bookmark -d 1 {} | xargs -n1 zfs destroy".format(env.source.name("data")))
@@ -163,6 +166,7 @@ def test_bookmark_of_other_snapshot_is_replaced(env: ZfsTestEnvironment, destroy
 
 
 def test_every_target_has_its_own_bookmark(env: ZfsTestEnvironment):
+    """A backup to one target should not destroy the bookmark that another target still needs."""
     env.source.create("data")
     first_target = env.create_target("first")
     second_target = env.create_target("second")
@@ -185,6 +189,7 @@ def test_every_target_has_its_own_bookmark(env: ZfsTestEnvironment):
 
 
 def test_hold_moves_to_the_latest_snapshot(env: ZfsTestEnvironment):
+    """Only the latest common snapshot needs a hold, so the old one is released on both sides."""
     env.source.create("data")
     env.backup("--no-bookmarks", at=0)
     env.backup("--no-bookmarks", "--allow-empty", at=1)
@@ -222,6 +227,7 @@ def test_new_clone_keeps_the_hold_on_its_origin(env: ZfsTestEnvironment):
 
 
 def test_no_holds(env: ZfsTestEnvironment):
+    """The user doesn't want holds, also if there is no bookmark to replace them."""
     env.source.create("data")
     env.backup("--no-bookmarks", "--no-holds", at=0)
 

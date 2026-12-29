@@ -35,6 +35,7 @@ def run_zfs_check(capsys: pytest.CaptureFixture, *arguments: str) -> tuple[int, 
 
 
 def test_file(capsys: pytest.CaptureFixture, tmp_path: Path):
+    """Generate the hash of a file, and use it to check the file before and after a change."""
     file_path = tmp_path / "file"
     file_path.write_bytes(b"correct")
     assert run_zfs_check(capsys, str(file_path)) == (0, ["0\t" + sha1(b"correct")])
@@ -49,6 +50,7 @@ def test_file(capsys: pytest.CaptureFixture, tmp_path: Path):
 
 
 def test_hashes_from_stdin(capsys: pytest.CaptureFixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """--check without a file name reads the hashes from stdin."""
     file_path = tmp_path / "file"
     file_path.write_bytes(b"correct")
     monkeypatch.setattr(sys, "stdin", io.StringIO("0\t{}\n0\t{}\n".format(sha1(b"correct"), sha1(b"wrong"))))
@@ -57,6 +59,7 @@ def test_hashes_from_stdin(capsys: pytest.CaptureFixture, tmp_path: Path, monkey
 
 
 def test_input_lines_without_tab_are_ignored(capsys: pytest.CaptureFixture, tmp_path: Path):
+    """For example comments and empty lines. The lines after them should still be checked."""
     file_path = tmp_path / "file"
     file_path.write_bytes(b"correct")
     hashes_path = tmp_path / "hashes"
@@ -159,6 +162,7 @@ def volume_snapshot(env: ZfsTestEnvironment) -> str:
 
 def test_filesystem_snapshot(env: ZfsTestEnvironment, filesystem_snapshot: str, capsys: pytest.CaptureFixture,
                              tmp_path: Path):
+    """It should read the file in the snapshot, not the changed one. Nothing should stay mounted after that."""
     assert run_zfs_check(capsys, filesystem_snapshot) == (0, ["file\t0\t" + sha1(b"correct")])
 
     hashes_path = tmp_path / "hashes"
@@ -170,6 +174,7 @@ def test_filesystem_snapshot(env: ZfsTestEnvironment, filesystem_snapshot: str, 
 
 
 def test_volume_snapshot(env: ZfsTestEnvironment, volume_snapshot: str, capsys: pytest.CaptureFixture, tmp_path: Path):
+    """An empty volume of two chunks. It's read through a temporary clone."""
     empty_chunk_hash = sha1(bytes(CHUNK_BYTES))
     assert run_zfs_check(capsys, volume_snapshot) == (0, ["0\t" + empty_chunk_hash, "1\t" + empty_chunk_hash])
 
@@ -183,6 +188,7 @@ def test_volume_snapshot(env: ZfsTestEnvironment, volume_snapshot: str, capsys: 
 
 
 def test_missing_snapshot(env: ZfsTestEnvironment, capsys: pytest.CaptureFixture):
+    """This is a general error, so the exit code can't be confused with a number of differences."""
     assert run_zfs_check(capsys, env.source.name("data@missing")) == (255, [])
 
 
@@ -199,11 +205,13 @@ def run_with_broken_pipe(snapshot: str) -> None:
 
 
 def test_broken_pipe_unmounts_filesystem_snapshot(env: ZfsTestEnvironment, filesystem_snapshot: str):
+    """It should still clean up if the reader stops early, for example with: zfs-check ... | head"""
     run_with_broken_pipe(filesystem_snapshot)
     assert temporary_mounts(env) == []
 
 
 def test_broken_pipe_destroys_volume_clone(env: ZfsTestEnvironment, volume_snapshot: str):
+    """The same for a volume: the temporary clone should not stay behind."""
     run_with_broken_pipe(volume_snapshot)
     assert env.source.datasets() == ["volume"]
 

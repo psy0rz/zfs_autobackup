@@ -5,6 +5,7 @@ from regression.zfs_test_environment import ZfsTestEnvironment
 
 
 def test_filter_properties(env: ZfsTestEnvironment):
+    """The target gets all the properties of the source, except the filtered ones."""
     env.source.create("data", "-o", "refreservation=1M", "-o", "compression=gzip", "-o", "atime=off")
 
     env.backup("--clear-refreservation", "--filter-properties=compression", at=0)
@@ -15,6 +16,7 @@ def test_filter_properties(env: ZfsTestEnvironment):
 
 
 def test_set_properties(env: ZfsTestEnvironment):
+    """--set-properties can replace a property of the source, and add a new one."""
     env.source.create("data", "-o", "test:replaced=source")
 
     # values can contain a = as well
@@ -25,6 +27,7 @@ def test_set_properties(env: ZfsTestEnvironment):
 
 
 def test_set_snapshot_properties(env: ZfsTestEnvironment):
+    """The new snapshot on the source gets all the specified properties."""
     env.source.create("data")
     env.backup("--set-snapshot-properties=test:one=1,test:two=2", at=0)
 
@@ -71,6 +74,7 @@ def test_received_filesystems_are_mounted(env: ZfsTestEnvironment):
 
 
 def test_clear_mountpoint(env: ZfsTestEnvironment):
+    """With canmount=noauto nothing gets mounted on the target, so there are no mount conflicts."""
     create_datasets_to_mount(env)
     env.backup("--clear-mountpoint", at=0)
 

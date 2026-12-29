@@ -34,6 +34,7 @@ def create_pipe(*items: CmdItem, readonly: bool = False, inp: str | None = None)
 
 
 def test_single_command():
+    """Stdout and stderr each go to their own handler, line by line."""
     item = RecordedItem("sh", "-c", "echo out1; echo err1 >&2; echo out2; echo err2 >&2", handle_stdout=True)
     assert create_pipe(item).execute() is True
     assert item.stdout == ["out1", "out2"]
@@ -41,6 +42,7 @@ def test_single_command():
 
 
 def test_input():
+    """The first command gets the input string on its stdin."""
     item = RecordedItem("cat", handle_stdout=True)
     create_pipe(item, inp="test").execute()
     assert item.stdout == ["test"]
@@ -61,27 +63,32 @@ def test_multiple_commands():
 
 @pytest.mark.parametrize("commands", [["false", "true"], ["true", "false"]])
 def test_one_invalid_exit_code_fails_the_pipe(commands: list[str]):
+    """Not only the exit code of the last command counts, like it does in a shell."""
     assert not create_pipe(*[RecordedItem(command) for command in commands]).execute()
 
 
 def test_string_is_copy_pastable():
+    """The user should be able to paste a command from the log in a shell, so the arguments are quoted."""
     assert str(create_pipe(CmdItem(["echo", "two words"]), CmdItem(["tr", "e", "E"]))) == \
            "(echo 'two words') | (tr e E)"
 
 
 def test_readonly_pipe_with_only_readonly_commands_is_executed():
+    """These commands change nothing, so they can also run with --test."""
     item = RecordedItem("cat", readonly=True, handle_stdout=True)
     assert create_pipe(RecordedItem("echo", "test", readonly=True), item, readonly=True).execute()
     assert item.stdout == ["test"]
 
 
 def test_readonly_pipe_is_skipped_if_one_command_makes_changes():
+    """The readonly commands are skipped as well, and it still counts as a success."""
     item = RecordedItem("cat", readonly=True, handle_stdout=True)
     assert create_pipe(RecordedItem("echo", "test", readonly=False), item, readonly=True).execute()
     assert item.stdout == []
 
 
 def test_output_handler_is_required():
+    """A pipe without any handler is a mistake in the code that uses it."""
     with pytest.raises(Exception, match="without any output handlers"):
         create_pipe(CmdItem(["echo"])).execute()
 

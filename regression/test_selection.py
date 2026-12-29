@@ -3,6 +3,7 @@ from regression.zfs_test_environment import ZfsTestEnvironment
 
 
 def test_selection(env: ZfsTestEnvironment):
+    """All the values of the autobackup property, and how children inherit them."""
     env.source.create("data")
     env.source.create("data/child", autobackup=None)  # inherits it from data
     env.source.create("data/excluded", autobackup="false")
@@ -19,6 +20,7 @@ def test_selection(env: ZfsTestEnvironment):
 
 
 def test_change_selection_later(env: ZfsTestEnvironment):
+    """Add a dataset to an existing backup, and after that remove another one."""
     env.source.create("data")
     env.source.create("later", autobackup=None)
     env.backup(at=0)
@@ -35,16 +37,19 @@ def test_change_selection_later(env: ZfsTestEnvironment):
 
 
 def test_nothing_selected(env: ZfsTestEnvironment):
+    """This is an error, otherwise the user would think that there is a backup."""
     env.source.create("unselected", autobackup=None)
     assert "No source filesystems selected" in env.backup(at=0, fails=True)
 
 
 def test_invalid_property_value(env: ZfsTestEnvironment):
+    """A typing error in the property should not silently exclude the dataset."""
     env.source.create("data", autobackup="yes")
     assert "illegal value: 'yes'" in env.backup(at=0, fails=True)
 
 
 def test_property_format(env: ZfsTestEnvironment):
+    """Only the custom property counts, so the normal autobackup property is ignored."""
     env.source.create("normal")
     env.source.create("custom", "-o", "custom_property:{}=true".format(env.backup_name), autobackup=None)
 
@@ -54,6 +59,7 @@ def test_property_format(env: ZfsTestEnvironment):
 
 
 def test_exclude_unchanged(env: ZfsTestEnvironment):
+    """Datasets without changes since their latest snapshot are not selected, also if that snapshot is not ours."""
     env.source.create("changed")
     env.source.create("unchanged")
     env.source.snapshot("unchanged@other")
@@ -97,6 +103,7 @@ def test_backup_of_a_backup(env: ZfsTestEnvironment):
 
 
 def test_strip_path(env: ZfsTestEnvironment):
+    """The name of the source pool is not a part of the target name."""
     env.source.create("data")
     env.backup("--strip-path=1", at=0)
     assert env.target.all_snapshots() == {env.target.path + "/data": [0]}
@@ -113,6 +120,7 @@ def test_strip_path_to_the_target_itself(env: ZfsTestEnvironment):
 
 
 def test_strip_path_collision(env: ZfsTestEnvironment):
+    """Two source datasets would get the same target name, so nothing should be sent."""
     env.source.create("a/data")
     env.source.create("b/data")
     assert "Target collision" in env.backup("--strip-path=2", at=0, fails=True)
@@ -120,5 +128,6 @@ def test_strip_path_collision(env: ZfsTestEnvironment):
 
 
 def test_strip_path_too_much(env: ZfsTestEnvironment):
+    """The name of the source dataset has only two parts, so it's impossible to strip three."""
     env.source.create("data")
     assert "too much" in env.backup("--strip-path=3", at=0, fails=True)

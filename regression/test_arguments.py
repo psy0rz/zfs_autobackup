@@ -17,6 +17,7 @@ from zfs_autobackup.ZfsAutobackup import ZfsAutobackup
     (["backup", "--exclude-received"], "--exclude-received is no longer needed"),
 ])
 def test_invalid_arguments(capsys: pytest.CaptureFixture, arguments: list[str], expected_error: str):
+    """The program stops immediately, with a clear error and exit code 255."""
     with pytest.raises(SystemExit) as system_exit:
         ZfsAutobackup(arguments)
     assert system_exit.value.code == 255
@@ -24,6 +25,7 @@ def test_invalid_arguments(capsys: pytest.CaptureFixture, arguments: list[str], 
 
 
 def test_invalid_schedule_is_a_general_error(capsys: pytest.CaptureFixture):
+    """The schedule is parsed during the run, so run() returns the exit code."""
     assert ZfsAutobackup(["backup", "--keep-source=-1"]).run() == 255
     assert "Number of snapshots to keep cant be negative" in capsys.readouterr().err
 
@@ -34,11 +36,13 @@ def test_invalid_schedule_is_a_general_error(capsys: pytest.CaptureFixture):
     ("--ignore-replicated", "--ignore-replicated has been renamed, using --exclude-unchanged"),
 ])
 def test_obsolete_options_still_work(capsys: pytest.CaptureFixture, obsolete_option: str, expected_warning: str):
+    """They only give a warning, so that existing scripts and cron jobs don't break."""
     ZfsAutobackup(["backup", obsolete_option])
     assert expected_warning in capsys.readouterr().out
 
 
 def test_ignore_replicated_is_exclude_unchanged():
+    """The old option does the same as --exclude-unchanged=1."""
     assert ZfsAutobackup(["backup", "--ignore-replicated"]).args.exclude_unchanged == 1
 
 

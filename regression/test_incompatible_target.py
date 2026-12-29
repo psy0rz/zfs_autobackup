@@ -9,6 +9,7 @@ from regression.zfs_test_environment import ZfsTestEnvironment
 
 
 def test_changes_after_the_latest_snapshot(env: ZfsTestEnvironment):
+    """The changes only block a backup that has something to send, and only --destroy-changes may destroy them."""
     env.source.create("data")
     env.backup("--destroy-changes", at=0)  # no problem if there is no target yet
     env.target.write("data")
@@ -44,6 +45,7 @@ def test_compatible_snapshots_are_never_destroyed(env: ZfsTestEnvironment):
 
 
 def test_incompatible_snapshot(env: ZfsTestEnvironment):
+    """The target has a newer snapshot that contains changes, so --destroy-changes is not enough."""
     env.source.create("data")
     env.backup(at=0)
     env.target.write("data")
@@ -102,6 +104,7 @@ def test_newer_bookmark_blocks_the_rollback(env: ZfsTestEnvironment, keep_snapsh
 
 
 def test_bookmarks_that_are_not_in_the_way_are_never_destroyed(env: ZfsTestEnvironment):
+    """A bookmark is only in the way if we have to roll back past it."""
     env.source.create("data")
     env.backup(at=0)
     env.shell("zfs bookmark {} {}".format(env.target.name("data", at=0), env.target.name("data#of_latest")))
@@ -163,6 +166,7 @@ def test_incompatible_snapshot_that_is_in_use(env: ZfsTestEnvironment, block_des
 
 
 def test_no_common_snapshot(env: ZfsTestEnvironment):
+    """The source lost the only common snapshot, so the target can only be overwritten with a full send."""
     env.source.create("data")
     env.backup("--no-bookmarks", "--no-holds", at=0)
     env.source.destroy("data", at=0)
@@ -246,6 +250,7 @@ def test_incompatible_clone_is_never_destroyed(env: ZfsTestEnvironment):
 
 
 def test_existing_dataset_without_snapshots(env: ZfsTestEnvironment):
+    """There are no snapshots to destroy, but the data of the dataset would be lost. So this needs the highest level."""
     env.source.create("data")
     env.target.create("data")
     env.target.write("data")
@@ -274,6 +279,7 @@ def test_unrelated_snapshots_with_the_same_name_are_not_thinned(env: ZfsTestEnvi
 
 
 def test_nothing_is_destroyed_if_nothing_is_sent(env: ZfsTestEnvironment):
+    """Otherwise the user would lose the old data, without getting a new backup for it."""
     env.source.create("data")
     env.target.create("data")
     env.target.snapshot("data@unknown")

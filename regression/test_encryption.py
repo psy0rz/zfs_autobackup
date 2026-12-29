@@ -44,6 +44,7 @@ def encrypted_with(target: ZfsTestDatasets, dataset: str) -> str | None:
         "reencrypt_to_encrypted"])
 def test_encryption_modes(env: ZfsTestEnvironment, options: list[str], target_is_encrypted: bool,
                           plain_result: str | None, encrypted_result: str | None):
+    """All the combinations of --decrypt and --encrypt, with a plain and with an encrypted target path."""
     if is_illumos() and target_is_encrypted and plain_result is None:
         pytest.skip("OmniOS can't receive a plain dataset below an encrypted one, so the user has to use --encrypt")
 
@@ -61,6 +62,7 @@ def test_encryption_modes(env: ZfsTestEnvironment, options: list[str], target_is
 
 
 def test_raw_send_does_not_need_the_key(env: ZfsTestEnvironment):
+    """The data stays encrypted during the transfer, so the key of the source doesn't have to be loaded."""
     env.source.create("encrypted", *encryption_options(env, "source"))
     env.shell("zfs unmount {dataset}; zfs unload-key {dataset}".format(dataset=env.source.name("encrypted")))
 

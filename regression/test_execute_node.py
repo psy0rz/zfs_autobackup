@@ -45,6 +45,7 @@ def receiving_node(request: pytest.FixtureRequest, tmp_path: Path) -> ExecuteNod
 
 
 def test_output(node: ExecuteNode):
+    """The different forms in which run() can return the output."""
     lines = "l1c1\tl1c2\nl2c1\tl2c2"
     assert node.run(["echo", lines]) == ["l1c1\tl1c2", "l2c1\tl2c2"]
     assert node.run(["echo", lines], tab_split=True) == [["l1c1", "l1c2"], ["l2c1", "l2c2"]]
@@ -52,12 +53,14 @@ def test_output(node: ExecuteNode):
 
 
 def test_arguments_are_escaped(node: ExecuteNode):
+    """No shell should interpret the special characters, also not the one on the other side of ssh."""
     special_characters = "><`'\"@&$()$bla\\/.* !#test _+-={}[]|${bla} $bla"
     assert node.run(["echo", special_characters]) == [special_characters]
     assert node.run(["echo", "|"]) == ["|"]
 
 
 def test_very_long_command(node: ExecuteNode, tmp_path: Path):
+    """The output, pipes, the working directory and the exit code should work in the same way as for a short command."""
     assert node.run(["echo", *MANY_ARGUMENTS]) == [" ".join(MANY_ARGUMENTS)]
     assert node.run(["echo", *MANY_ARGUMENTS, PIPE, "pwd"], cwd=str(tmp_path)) == [str(tmp_path)]
     with pytest.raises(ExecuteError):
@@ -74,6 +77,7 @@ def test_very_long_command_if_ssh_fails(tmp_path: Path):
 
 
 def test_exit_codes(node: ExecuteNode):
+    """By default only 0 is valid, but valid_exitcodes can change that."""
     with pytest.raises(ExecuteError):
         node.run(["false"])
     node.run(["false"], valid_exitcodes=[1])
@@ -81,17 +85,20 @@ def test_exit_codes(node: ExecuteNode):
 
 
 def test_waits_for_slow_command_without_output(node: ExecuteNode):
+    """run() should only return after the command has stopped, not as soon as there is nothing to read."""
     start_time = time.monotonic()
     node.run(["sleep", "0.5"])
     assert time.monotonic() - start_time >= 0.5
 
 
 def test_input(node: ExecuteNode):
+    """The command gets the input string on its stdin. Without input, its stdin is empty."""
     assert node.run(["cat"], inp="test") == ["test"]
     assert node.run(["cat"]) == []  # should not wait forever
 
 
 def test_shell_pipe_and_working_directory(node: ExecuteNode, tmp_path: Path):
+    """PIPE is a real shell pipe, not an argument. The working directory can contain spaces."""
     assert node.run(["echo", "abc", PIPE, "tr", "a", "A"]) == ["Abc"]
 
     # both sides of the pipe should use the directory
@@ -102,6 +109,7 @@ def test_shell_pipe_and_working_directory(node: ExecuteNode, tmp_path: Path):
 
 
 def test_readonly_node_only_runs_readonly_commands():
+    """This is how --test works: a command that makes changes is skipped, and gives empty output."""
     node = ExecuteNode(readonly=True)
     assert node.run(["echo", "test"], readonly=False) == []
     assert node.run(["echo", "test"], readonly=True) == ["test"]
@@ -128,12 +136,14 @@ def test_ssh_without_config_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 
 
 def test_pipe_between_nodes(sending_node: ExecuteNode, receiving_node: ExecuteNode):
+    """This is how zfs send is connected to zfs recv. All the data should arrive."""
     pipe = sending_node.run(["head", "-c", "500000", "/dev/zero"], pipe=True)
     [received_byte_count] = receiving_node.run(["wc", "-c"], inp=pipe)
     assert int(received_byte_count) == 500000  # FreeBSD adds spaces
 
 
 def test_pipe_exit_codes(sending_node: ExecuteNode, receiving_node: ExecuteNode):
+    """An error on one of the sides is enough to fail. Each side has its own valid_exitcodes."""
     for sending_command, receiving_command in [("false", "true"), ("true", "false"), ("false", "false")]:
         with pytest.raises(ExecuteError):
             receiving_node.run([receiving_command], inp=sending_node.run([sending_command], pipe=True))
@@ -143,6 +153,7 @@ def test_pipe_exit_codes(sending_node: ExecuteNode, receiving_node: ExecuteNode)
 
 
 def test_pipe_only_returns_stderr_of_receiving_side(sending_node: ExecuteNode, receiving_node: ExecuteNode):
+    """The errors of the sending side should not be mixed with the result of the receiving command."""
     pipe = sending_node.run(["sh", "-c", "echo sending error >&2"], pipe=True)
     assert receiving_node.run(["sh", "-c", "echo receiving error >&2"], inp=pipe,
                               return_stderr=True) == ([], ["receiving error"])
@@ -152,6 +163,7 @@ def test_pipe_only_returns_stderr_of_receiving_side(sending_node: ExecuteNode, r
 
 
 def test_script(node: ExecuteNode):
+    """The handlers get stdout, stderr and the exit code of a script with more than one line."""
     results = []
     node.script(["echo line1", "echo line2 >&2", "exit 123"], stdout_handler=results.append,
                 stderr_handler=results.append, exit_handler=results.append, valid_exitcodes=[123])
@@ -160,12 +172,14 @@ def test_script(node: ExecuteNode):
 
 
 def test_script_without_debug_output():
+    """debug_output is only for the log, so the handler should always get the output."""
     script_output = []
     ExecuteNode(debug_output=False).script(["echo line1", "echo line2"], stdout_handler=script_output.append)
     assert script_output == ["line1", "line2"]
 
 
 def test_script_pipes(node: ExecuteNode):
+    """A script can get its input from another script, or from run()."""
     results = []
     node.script(["tr e E"], inp=node.script(["echo test1"], pipe=True), stdout_handler=results.append)
     # mixed with run()

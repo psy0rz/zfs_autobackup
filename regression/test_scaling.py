@@ -23,6 +23,7 @@ def commands_per_item(env: ZfsTestEnvironment, at: int) -> float:
 
 
 def test_commands_per_snapshot(env: ZfsTestEnvironment):
+    """One dataset with many snapshots."""
     env.source.create("data")
     for snapshot_time in range(ITEM_COUNT):
         env.source.snapshot("data", at=snapshot_time)
@@ -35,6 +36,7 @@ def test_commands_per_snapshot(env: ZfsTestEnvironment):
 
 
 def test_commands_per_dataset(env: ZfsTestEnvironment):
+    """Many datasets with one new snapshot each: first a full send, and then an incremental."""
     for dataset_number in range(ITEM_COUNT):
         env.source.create("data{}".format(dataset_number))
 

@@ -5,6 +5,7 @@ from regression.zfs_test_environment import ZfsTestEnvironment
 
 
 def test_resume_initial(env: ZfsTestEnvironment):
+    """The very first transfer of the dataset was interrupted, so the target has no snapshots yet."""
     env.source.create("data")
     env.leave_partial_receive("data", at=0)
 
@@ -13,6 +14,7 @@ def test_resume_initial(env: ZfsTestEnvironment):
 
 
 def test_resume_incremental(env: ZfsTestEnvironment):
+    """The interrupted snapshot is resumed first, and after that the new snapshot is sent."""
     env.source.create("data")
     env.backup(at=0)
     env.leave_partial_receive("data", at=1)
@@ -83,6 +85,7 @@ def test_abort_invalid_clone(env: ZfsTestEnvironment):
 
 
 def test_abort_invalid_incremental(env: ZfsTestEnvironment):
+    """After the abort it continues with a normal incremental, from the snapshot that the target already has."""
     env.source.create("data")
     env.backup(at=0)
     env.leave_partial_receive("data", at=1)
@@ -103,6 +106,7 @@ def test_abort_unwanted(env: ZfsTestEnvironment):
 
 
 def test_invalid_resume_without_anything_to_send(env: ZfsTestEnvironment):
+    """The interrupted snapshot is gone and there is no newer one. This should not be an error."""
     env.source.create("data")
     env.backup(at=0)
     env.leave_partial_receive("data", at=1)

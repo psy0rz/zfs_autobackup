@@ -40,6 +40,7 @@ def system_timezone(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPa
 @pytest.mark.usefixtures("system_timezone")
 @pytest.mark.parametrize("utc", [False, True], ids=["local", "utc"])
 def test_snapshot_age_does_not_depend_on_timezone(utc: bool):
+    """The time in the snapshot name has no time zone, so it should be read in the same way as it was written."""
     node = create_node(utc=utc, thinner=Thinner("1min3h"))
     snapshots = [
         node.get_snapshot("pool/data@" + (datetime_now(utc) - datetime.timedelta(hours=hours)).strftime(SNAPSHOT_FORMAT))
@@ -55,6 +56,7 @@ def test_snapshot_age_does_not_depend_on_timezone(utc: bool):
 
 
 def test_supported_options(env: ZfsTestEnvironment):
+    """An option is supported if zfs accepts it, also if the command then fails because the dataset doesn't exist."""
     # NOTE: over ssh, because this did hang there if file handles were not closed correctly
     node = create_node(ssh_to="localhost", ssh_config=env.ssh_config_path)
     assert not node.valid_command(["zfs", "send", "--invalid-option", "nonexisting"])

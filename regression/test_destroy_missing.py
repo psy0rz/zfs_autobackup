@@ -3,6 +3,7 @@ from regression.zfs_test_environment import DAY, ZfsTestEnvironment
 
 
 def test_destroy_missing_after_deadline(env: ZfsTestEnvironment):
+    """A missing dataset stays until the specified time has passed."""
     env.source.create("data")
     env.source.create("missing")
     env.backup(at=0)
@@ -18,6 +19,7 @@ def test_destroy_missing_after_deadline(env: ZfsTestEnvironment):
 
 
 def test_missing_dataset_is_thinned_first(env: ZfsTestEnvironment):
+    """The thinner and --destroy-missing both destroy snapshots of the same dataset in one run."""
     env.source.create("data")
     env.source.create("missing")
     for backup_time in [0, 1, 2]:
@@ -61,6 +63,7 @@ def test_missing_clone_is_destroyed_before_its_origin(env: ZfsTestEnvironment):
 
 
 def test_missing_parent_waits_for_its_children(env: ZfsTestEnvironment):
+    """The child is still selected, so the parent can't be destroyed yet."""
     env.source.create("parent")
     env.source.create("parent/child", autobackup=None)  # inherits it from parent
     env.backup(at=0)
@@ -73,6 +76,7 @@ def test_missing_parent_waits_for_its_children(env: ZfsTestEnvironment):
 
 
 def test_missing_dataset_with_other_snapshots_is_kept(env: ZfsTestEnvironment):
+    """We never destroy snapshots that are not ours, so the dataset has to stay."""
     env.source.create("data")
     env.backup(at=0)
     env.target.snapshot("data@other")
@@ -83,6 +87,7 @@ def test_missing_dataset_with_other_snapshots_is_kept(env: ZfsTestEnvironment):
 
 
 def test_missing_dataset_with_a_clone_is_kept(env: ZfsTestEnvironment):
+    """ZFS refuses to destroy it, because the clone of the user depends on it."""
     env.source.create("data")
     env.backup(at=0)
     env.shell("zfs clone {} {}/clone".format(env.target.name("data", at=0), env.target.path))
@@ -93,6 +98,7 @@ def test_missing_dataset_with_a_clone_is_kept(env: ZfsTestEnvironment):
 
 
 def test_missing_dataset_without_our_snapshots_is_kept(env: ZfsTestEnvironment):
+    """Nothing shows that this dataset is a backup of ours, so we never destroy it."""
     env.source.create("data")
     env.target.create("unknown")
 

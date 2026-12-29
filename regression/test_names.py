@@ -3,6 +3,7 @@ from regression.zfs_test_environment import DAY, ZfsTestEnvironment
 
 
 def test_tags(env: ZfsTestEnvironment):
+    """Snapshots with different tags, or without a tag, all belong to the same backup."""
     env.source.create("data")
     env.backup("--tag=first", at=0)
     env.backup("--tag=second", "--allow-empty", at=1)
@@ -17,6 +18,7 @@ def test_tags(env: ZfsTestEnvironment):
 
 
 def test_snapshot_format(env: ZfsTestEnvironment):
+    """--snapshot-format is used to make the names, and also to recognize them."""
     env.source.create("data")
     options = ["--allow-empty", "--snapshot-format=snap-{}-%Y-%m-%d"]
     env.backup(*options, at=0)
@@ -28,6 +30,7 @@ def test_snapshot_format(env: ZfsTestEnvironment):
 
 
 def test_hold_format(env: ZfsTestEnvironment):
+    """The hold gets the custom name instead of the default name."""
     env.source.create("data")
     env.backup("--hold-format=custom_hold_{}", at=0)
 

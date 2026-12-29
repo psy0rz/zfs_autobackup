@@ -20,6 +20,7 @@ local_and_ssh = pytest.mark.parametrize("ssh_options", [[], ["--ssh-source=local
 
 @local_and_ssh
 def test_custom_pipes(env: ZfsTestEnvironment, ssh_options: list[str]):
+    """All the data should go through every custom pipe, on both sides."""
     env.source.create("data")
     env.source.write("data")
     # a "tee" stores a copy of everything that goes through the pipe
@@ -53,6 +54,7 @@ def test_custom_pipes_that_make_their_own_connection(env: ZfsTestEnvironment, ss
 
 @pytest.mark.parametrize("compressor", COMPRESS_CMDS)
 def test_compress(env: ZfsTestEnvironment, compressor: str):
+    """Every compressor should work with its own decompress command."""
     # on the other systems a missing program is an error, otherwise nobody notices it
     if compressor == "lzo" and platform.system() == "SunOS" and shutil.which("lzop") is None:
         pytest.skip("OmniOS has no package for lzop")
@@ -64,6 +66,7 @@ def test_compress(env: ZfsTestEnvironment, compressor: str):
 
 
 def test_zfs_compressed(env: ZfsTestEnvironment):
+    """zfs send -c sends the blocks as they are on disk, without decompressing them first."""
     env.source.create("data", "-o", "compression=gzip")
     env.source.write("data")
     assert "zfs send -L -e -c " in env.backup("--zfs-compressed", "--debug", at=0)
@@ -72,6 +75,7 @@ def test_zfs_compressed(env: ZfsTestEnvironment):
 
 @local_and_ssh
 def test_buffer(env: ZfsTestEnvironment, ssh_options: list[str]):
+    """mbuffer should get the specified buffer size and chunk size."""
     env.source.create("data")
     env.source.write("data")
 
@@ -91,6 +95,7 @@ def test_no_progress(env: ZfsTestEnvironment):
 
 
 def test_rate_limit_and_progress(env: ZfsTestEnvironment):
+    """The rate limit makes the transfer slow enough to see the progress."""
     env.source.create("data")
     env.source.write("data", megabytes=5)
 

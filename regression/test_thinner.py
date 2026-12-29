@@ -14,18 +14,21 @@ from zfs_autobackup.ThinnerRule import ThinnerRule
 
 
 def test_spaces_around_rules_are_ignored():
+    """People often type a space after a comma."""
     thinner = Thinner("5, 1d1w")
     assert thinner.always_keep == 5
     assert [str(rule) for rule in thinner.rules] == ["1d1w"]
 
 
 def test_trailing_comma_is_ignored():
+    """The empty text after the comma is not a rule, and not an error."""
     thinner = Thinner("5,")
     assert thinner.always_keep == 5
     assert thinner.rules == []
 
 
 def test_negative_number_is_rejected():
+    """The error should tell what is wrong, instead of only calling the schedule invalid."""
     with pytest.raises(Exception, match="^Number of snapshots to keep cant be negative"):
         Thinner("-1")
 
@@ -37,6 +40,7 @@ def test_negative_number_is_rejected():
     ("XXX", "^Invalid schedule"),
 ])
 def test_invalid_rule_is_rejected(rule: str, expected_error: str):
+    """The error is the same for a separate rule, and for a rule in a complete schedule."""
     with pytest.raises(Exception, match=expected_error):
         ThinnerRule(rule)
     with pytest.raises(Exception, match=expected_error):
@@ -45,6 +49,7 @@ def test_invalid_rule_is_rejected(rule: str, expected_error: str):
 
 @pytest.mark.parametrize("schedule", ["1d1w 1w1m", "10,1d1w 1w1m,1m1y", "1d1w1w1m", "1d1w;1w1m", "1d1w1"])
 def test_text_after_a_rule_is_rejected(schedule: str):
+    """If this was ignored, a forgotten comma would silently disable the next rule."""
     with pytest.raises(Exception, match="Invalid schedule string"):
         Thinner(schedule)
 
@@ -80,6 +85,7 @@ def test_snapshots_without_timestamp_are_always_kept(schedule: str):
 
 
 def test_keep_objects_are_always_kept():
+    """Also if the schedule keeps nothing."""
     snapshots = [FakeSnapshot(100), FakeSnapshot(200)]
     keeps, removes = Thinner("").thin(snapshots, keep_objects=[snapshots[0]], now=10 ** 9)
     assert keeps == snapshots[:1]
@@ -111,6 +117,7 @@ EXTRA_RESULT_WHEN_THINNED_AT_ONCE = ["2022-03-09 01:56:23", "2026-03-14 09:08:04
 
 @pytest.mark.parametrize("thin_after_every_snapshot", [True, False], ids=["incremental", "at_once"])
 def test_random_snapshots(thin_after_every_snapshot: bool):
+    """Thin years of snapshots with a realistic schedule, and compare the result with the known result above."""
     thinner = Thinner(RANDOM_SNAPSHOTS_SCHEDULE)
     random_generator = random.Random(1337)
     now = 1589229252

@@ -23,6 +23,7 @@ def other_env(env: ZfsTestEnvironment) -> Iterator[ZfsTestEnvironment]:
 
 
 def test_environments_do_not_see_each_other(env: ZfsTestEnvironment, other_env: ZfsTestEnvironment):
+    """The tests run in parallel, so a backup should only select the datasets of its own environment."""
     env.source.create("data")
     other_env.source.create("other_data")
 
@@ -34,12 +35,14 @@ def test_environments_do_not_see_each_other(env: ZfsTestEnvironment, other_env: 
 
 
 def test_backup_checks_the_prediction_of_test_mode(env: ZfsTestEnvironment):
+    """--test can't know that this command will fail, so backup() should notice the difference."""
     env.source.create("data")
     with pytest.raises(AssertionError, match="--test predicted something else"):
         env.backup("--pre-snapshot-cmd=false", at=0, fails=True)
 
 
 def test_teardown_removes_everything(env: ZfsTestEnvironment):
+    """Both pools and the directory should be gone, also after a backup."""
     # env is only used to check the requirements
     environment = ZfsTestEnvironment()
     environment.setup()
@@ -66,6 +69,7 @@ def test_destroy_pool_with_a_dataset_mounted_over_its_child(env: ZfsTestEnvironm
 
 
 def test_only_stale_environments_are_removed(env: ZfsTestEnvironment, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """An environment is stale if its process is gone. Environments of other running tests should stay."""
     # use our own temporary directory, otherwise another test run that starts now would remove the stale one
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
 
@@ -101,6 +105,7 @@ def test_only_stale_environments_are_removed(env: ZfsTestEnvironment, tmp_path: 
 
 
 def test_autobackup_property_is_only_set_on_source(env: ZfsTestEnvironment):
+    """This is the same for create() and clone()."""
     autobackup_property = "autobackup:" + env.backup_name
 
     env.source.create("data")
@@ -124,6 +129,7 @@ def test_autobackup_property_is_only_set_on_source(env: ZfsTestEnvironment):
 
 
 def test_names_and_times(env: ZfsTestEnvironment):
+    """The translation between the short names and times in the tests, and the real names in ZFS."""
     env.source.create("data/child")
     env.source.snapshot("data/child@base")
     env.source.snapshot("data/child", at=0)

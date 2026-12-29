@@ -9,6 +9,7 @@ from regression.zfs_test_environment import ZfsTestEnvironment
 
 
 def test_incremental(env: ZfsTestEnvironment):
+    """The first backup is a full send, the second one is an incremental."""
     env.source.create("data")
     env.backup(at=0)
     env.backup("--allow-empty", at=1)
@@ -16,6 +17,7 @@ def test_incremental(env: ZfsTestEnvironment):
 
 
 def test_volume(env: ZfsTestEnvironment):
+    """A full send and an incremental of a volume. It should also be a volume on the target."""
     env.source.create("volume", "-V", "10M")
     env.backup(at=0)
     env.backup("--allow-empty", at=1)
@@ -24,6 +26,7 @@ def test_volume(env: ZfsTestEnvironment):
 
 
 def test_no_snapshot_without_changes(env: ZfsTestEnvironment):
+    """Without --allow-empty, a dataset only gets a new snapshot if it has changed since the last one."""
     env.source.create("data")
     env.backup(at=0)
     env.backup(at=1)
@@ -36,6 +39,7 @@ def test_no_snapshot_without_changes(env: ZfsTestEnvironment):
 
 
 def test_min_change(env: ZfsTestEnvironment):
+    """A dataset with less changed bytes than --min-change gets no new snapshot."""
     env.source.create("data")
     env.backup("--min-change=3000000", at=0)
 
@@ -49,6 +53,7 @@ def test_min_change(env: ZfsTestEnvironment):
 
 
 def test_snapshot_only_mode(env: ZfsTestEnvironment):
+    """Without a target path it makes snapshots, but sends nothing."""
     env.source.create("data")
     env.backup(send=False, at=0)
     env.backup("--allow-empty", send=False, at=1)
@@ -57,6 +62,7 @@ def test_snapshot_only_mode(env: ZfsTestEnvironment):
 
 
 def test_no_send(env: ZfsTestEnvironment):
+    """There is a target path, but --no-send only makes the snapshot."""
     env.source.create("data")
     env.backup("--no-send", at=0)
     assert env.source.snapshots("data") == [0]
@@ -64,6 +70,7 @@ def test_no_send(env: ZfsTestEnvironment):
 
 
 def test_no_snapshot(env: ZfsTestEnvironment):
+    """There are no snapshots yet and --no-snapshot makes no new one, so there is nothing to send."""
     env.source.create("data")
     env.backup("--no-snapshot", at=0)
     assert env.source.snapshots("data") == []
@@ -90,6 +97,7 @@ def test_existing_snapshots_are_reused(env: ZfsTestEnvironment):
 
 
 def test_existing_snapshots_with_a_tag_are_reused(env: ZfsTestEnvironment):
+    """A second run at the same time and with the same tag should not try to make the snapshot again."""
     env.source.create("data")
     env.backup("--tag=test", at=0)
 
@@ -134,6 +142,7 @@ def test_partly_existing_snapshots(env: ZfsTestEnvironment, is_existing_changed:
 
 
 def test_unchanged_dataset_does_not_need_the_existing_snapshot(env: ZfsTestEnvironment):
+    """Only the changed dataset has a snapshot with this time. That one can be reused, because no other is missing."""
     env.source.create("changed")
     env.source.create("unchanged")
     env.backup(at=0)
@@ -159,6 +168,7 @@ def test_existing_snapshots_in_another_pool(env: ZfsTestEnvironment):
 
 
 def test_snapshots_are_atomic_per_pool(env: ZfsTestEnvironment):
+    """All the snapshots of one pool are made by one command, also if datasets of more than one pool are selected."""
     autobackup_property = "autobackup:{}=true".format(env.backup_name)
     for dataset in ["data1", "data2"]:
         env.source.create(dataset)
@@ -187,6 +197,7 @@ def test_very_long_snapshot_command(env: ZfsTestEnvironment, ssh_options: list[s
 
 
 def test_no_snapshot_in_unchanged_pool(env: ZfsTestEnvironment):
+    """If nothing has changed in one pool, the other pool should still get its snapshots."""
     env.source.create("data")
     env.target.create("data", "-o", "autobackup:{}=true".format(env.backup_name))
     env.backup(send=False, at=0)
@@ -251,6 +262,7 @@ def test_selected_parent_is_not_created_if_nothing_is_sent(env: ZfsTestEnvironme
 
 
 def test_failed_parent_is_not_replaced_by_an_empty_one(env: ZfsTestEnvironment):
+    """The child should not create an empty parent, because that would block the parent in the next backup."""
     env.source.create("parent")
     env.source.create("parent/child")
 
@@ -279,6 +291,7 @@ def test_failed_grandparent_is_not_replaced_by_an_empty_one(env: ZfsTestEnvironm
 
 
 def test_missing_parent_is_created_if_an_existing_grandparent_failed(env: ZfsTestEnvironment):
+    """The grandparent already exists on the target, so its failure is no problem for the datasets below it."""
     env.source.create("grandparent")
     env.backup(at=0)
     env.target.write("grandparent")
@@ -293,6 +306,7 @@ def test_missing_parent_is_created_if_an_existing_grandparent_failed(env: ZfsTes
 
 
 def test_other_snapshots(env: ZfsTestEnvironment):
+    """Snapshots that are not ours are only sent with --other-snapshots, except the excluded ones."""
     env.source.create("data")
     env.source.snapshot("data@other")
     env.source.snapshot("data@other-20001111000000")  # looks like it's from another backup
@@ -307,6 +321,7 @@ def test_other_snapshots(env: ZfsTestEnvironment):
 
 
 def test_snapshot_commands(env: ZfsTestEnvironment):
+    """The commands run in the specified order, but never with --test."""
     env.source.create("data")
     command_log_path = env.directory + "/commands"
     options = ["--pre-snapshot-cmd=sh -c 'echo pre1 >> {}'".format(command_log_path),
@@ -327,6 +342,7 @@ def test_snapshot_commands(env: ZfsTestEnvironment):
 
 
 def test_failing_pre_snapshot_command(env: ZfsTestEnvironment):
+    """The next pre command and the snapshot are skipped, but the post command should still clean up."""
     env.source.create("data")
     env.backup("--pre-snapshot-cmd=false",
                "--pre-snapshot-cmd=touch {}/pre".format(env.directory),
@@ -338,6 +354,7 @@ def test_failing_pre_snapshot_command(env: ZfsTestEnvironment):
 
 
 def test_failed_dataset_does_not_stop_the_others(env: ZfsTestEnvironment):
+    """The run fails at the end, but the good dataset is still sent."""
     env.source.create("bad")
     env.source.create("good")
     env.target.create("bad")  # exists without snapshots, so it's incompatible
@@ -347,6 +364,7 @@ def test_failed_dataset_does_not_stop_the_others(env: ZfsTestEnvironment):
 
 
 def test_debug_stops_at_first_failed_dataset(env: ZfsTestEnvironment):
+    """With --debug the exception is not caught, so the good dataset is not sent."""
     env.source.create("bad")
     env.source.create("good")
     env.target.create("bad")
@@ -358,6 +376,7 @@ def test_debug_stops_at_first_failed_dataset(env: ZfsTestEnvironment):
 
 
 def test_missing_target_path(env: ZfsTestEnvironment):
+    """We don't create the target path, but tell the user to do it."""
     env.source.create("data")
     missing_target = env.create_target("missing")
     env.shell("zfs destroy " + missing_target.path)

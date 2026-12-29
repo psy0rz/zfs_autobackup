@@ -55,6 +55,7 @@ def test_clone_is_processed_before_its_child(env: ZfsTestEnvironment):
 
 
 def test_clone_is_processed_before_descendants_of_an_unselected_child(env: ZfsTestEnvironment):
+    """The same problem, but the selected dataset is not a direct child of the clone."""
     env.source.create("data")
     env.source.snapshot("data@base")
     env.source.clone("data@base", "clone")
@@ -68,6 +69,7 @@ def test_clone_is_processed_before_descendants_of_an_unselected_child(env: ZfsTe
 
 
 def test_clone_of_an_existing_backup(env: ZfsTestEnvironment):
+    """The origin is a snapshot of our own, that an earlier backup already sent."""
     env.source.create("data")
     env.backup(at=0)
     env.source.clone("data@" + env.snapshot_suffix(0), "clone")
@@ -79,6 +81,7 @@ def test_clone_of_an_existing_backup(env: ZfsTestEnvironment):
 
 
 def test_clone_of_a_clone(env: ZfsTestEnvironment):
+    """Every origin has to be sent before its clone, which is the reverse of the alphabetical order here."""
     env.source.create("data")
     env.source.snapshot("data@base")
     env.source.clone("data@base", "clone")
@@ -108,6 +111,7 @@ def test_origin_is_kept_by_zfs(env: ZfsTestEnvironment):
 
 
 def test_origin_is_not_selected(env: ZfsTestEnvironment):
+    """The origin will never be on the target, so the clone becomes a normal dataset."""
     env.source.create("data", autobackup=None)
     env.source.snapshot("data@base")
     env.source.clone("data@base", "clone")
@@ -178,6 +182,7 @@ def test_target_was_created_as_a_parent(env: ZfsTestEnvironment):
 
 
 def test_target_has_incompatible_snapshots(env: ZfsTestEnvironment):
+    """The target already has an unrelated dataset with the name of the clone. Only overwrite it with permission."""
     env.source.create("data")
     env.source.snapshot("data@base")
     env.source.clone("data@base", "clone")
@@ -192,6 +197,7 @@ def test_target_has_incompatible_snapshots(env: ZfsTestEnvironment):
 
 
 def test_no_clone_option_does_a_full_send(env: ZfsTestEnvironment):
+    """The clone becomes a normal dataset, so the snapshot of its origin is not sent either."""
     env.source.create("data")
     env.source.snapshot("data@base")
     env.source.clone("data@base", "clone")
