@@ -84,29 +84,32 @@ def _handle_incompatible_target(target_dataset: ZfsContainer, incompatible_targe
                                 destroy_changes: bool, destroy_incompatible_snapshots: bool,
                                 destroy_incompatible_datasets: bool, has_common_snapshot: bool,
                                 is_resume: bool) -> None:
-    """destroy changes, incompatible snapshots and incompatible bookmarks on target before sync, or inform user what to
-    do. (only call this if there is something to transfer)
+    """Destroy everything on the target that is in the way of the transfer. Raises an exception that tells the user what
+    to do, if the option for that specific level is not specified. (only call this if there is something to transfer)
     """
 
     if not target_dataset.exists:
-        # no target yet, so everything ok
         return
 
-    if not incompatible_target_snapshots and not incompatible_target_bookmarks and has_common_snapshot:
-        # nice existing target with compatible common snapshot. only changes after the latest snapshot can be in the way.
-        if int(target_dataset.properties['written']) == 0:
-            return
+    if has_common_snapshot:
+        _roll_back_target(target_dataset, incompatible_target_snapshots, incompatible_target_bookmarks,
+                          destroy_changes=destroy_changes,
+                          destroy_incompatible_snapshots=destroy_incompatible_snapshots)
 
-        if not destroy_changes:
-            raise Exception("Target was changed after its latest snapshot. "
-                            "Use --destroy-changes to discard these changes.")
-
-    elif not incompatible_target_snapshots and is_resume and len(target_dataset.snapshots) == 0:
-        # its a dataset from an incremental send we probably can resume, so its fine
+    elif is_resume and not target_dataset.snapshots:
+        # its the partial result of an interrupted transfer, that we are going to resume
         return
 
-    # from this point on something on the target has to be destroyed: always show what, and dont destroy anything without
-    # the option for that specific level.
+    else:
+        _clear_target_to_overwrite(target_dataset, incompatible_target_snapshots,
+                                   destroy_incompatible_datasets=destroy_incompatible_datasets)
+
+
+def _roll_back_target(target_dataset: ZfsContainer, incompatible_target_snapshots: list[ZfsSnapshot],
+                      incompatible_target_bookmarks: list[ZfsBookmark],
+                      destroy_changes: bool, destroy_incompatible_snapshots: bool) -> None:
+    """There is a common snapshot: if something is in the way, roll back to the latest snapshot that stays. (the common
+    snapshot, or a newer compatible one)"""
 
     for snapshot in incompatible_target_snapshots:
         snapshot.warning("Incompatible snapshot")
@@ -114,40 +117,24 @@ def _handle_incompatible_target(target_dataset: ZfsContainer, incompatible_targe
     for bookmark in incompatible_target_bookmarks:
         bookmark.warning("Incompatible bookmark")
 
-    if has_common_snapshot:
-        # we just need to roll back to the latest snapshot that stays. (the common snapshot, or a newer compatible one)
+    # is there something in the way, and may we destroy it?
+    if incompatible_target_snapshots:
         if not destroy_incompatible_snapshots:
-            if incompatible_target_snapshots:
-                raise Exception("Target has incompatible snapshots after the common snapshot. "
-                                "Use --destroy-incompatible-snapshots to destroy them.")
-            if incompatible_target_bookmarks:
-                raise Exception("Target has bookmarks that are newer than its latest snapshot, so it can't be rolled "
-                                "back. Use --destroy-incompatible-snapshots to destroy them.")
-
-        if not incompatible_target_snapshots:
-            target_dataset.warning("Discarding changes after latest snapshot")
+            raise Exception("Target has newer snapshots that are not on the source. "
+                            "Use --destroy-incompatible-snapshots to destroy them.")
+    elif incompatible_target_bookmarks:
+        if not destroy_incompatible_snapshots:
+            raise Exception("Target was changed after its latest snapshot, and newer bookmarks prevent a rollback. "
+                            "Use --destroy-incompatible-snapshots to destroy these bookmarks and changes.")
+    elif int(target_dataset.properties['written']) != 0:
+        if not destroy_changes:
+            raise Exception("Target was changed after its latest snapshot. "
+                            "Use --destroy-changes to discard these changes.")
     else:
-        # no common snapshot, so the whole dataset is incompatible
+        return
 
-        # recv -F always refuses to overwrite a clone. Stop before anything is destroyed, otherwise the user loses the old
-        # backup without getting a new one.
-        if target_dataset.origin is not None:
-            target_dataset.error("Incompatible dataset!")
-            raise Exception("No common snapshot, and this target dataset is a clone of {}. ZFS can't overwrite a clone, "
-                            "so destroy or rename the target dataset manually to start over.".format(
-                                target_dataset.origin))
-
-        if not destroy_incompatible_datasets:
-            target_dataset.error("Incompatible dataset!")
-            if incompatible_target_snapshots:
-                raise Exception("No common snapshot. Use --destroy-incompatible-datasets to destroy this target "
-                                "dataset and its {} snapshot(s), and start over.".format(
-                                    len(incompatible_target_snapshots)))
-            else:
-                raise Exception("Target dataset exists, but has no snapshots. "
-                                "Use --destroy-incompatible-datasets to overwrite it.")
-
-        target_dataset.warning("Overwriting incompatible dataset.")
+    if not incompatible_target_snapshots:
+        target_dataset.warning("Discarding changes after latest snapshot")
 
     for snapshot in incompatible_target_snapshots:
         snapshot.destroy(fail_exception=True)
@@ -155,9 +142,40 @@ def _handle_incompatible_target(target_dataset: ZfsContainer, incompatible_targe
     for bookmark in incompatible_target_bookmarks:
         bookmark.destroy(fail_exception=True)
 
-    # the changes inside the destroyed snapshots are still in the dataset itself. (does nothing if there are no
-    # snapshots left)
+    # the changes inside the destroyed snapshots are still in the dataset itself
     target_dataset.rollback()
+
+
+def _clear_target_to_overwrite(target_dataset: ZfsContainer, incompatible_target_snapshots: list[ZfsSnapshot],
+                               destroy_incompatible_datasets: bool) -> None:
+    """There is no common snapshot, so the whole dataset is incompatible: destroy all its snapshots, so that zfs recv -F
+    can overwrite it."""
+
+    for snapshot in incompatible_target_snapshots:
+        snapshot.warning("Incompatible snapshot")
+
+    # recv -F always refuses to overwrite a clone. Stop before anything is destroyed, otherwise the user loses the old
+    # backup without getting a new one.
+    if target_dataset.origin is not None:
+        target_dataset.error("Incompatible dataset!")
+        raise Exception("Source and target have no common snapshot, and ZFS can't overwrite a clone. (of {}) "
+                        "Destroy or rename the target dataset manually to start over.".format(
+                            target_dataset.origin))
+
+    if not destroy_incompatible_datasets:
+        target_dataset.error("Incompatible dataset!")
+        if incompatible_target_snapshots:
+            raise Exception("Source and target have no common snapshot. Use --destroy-incompatible-datasets to destroy "
+                            "this target dataset and its {} snapshot(s), and start over.".format(
+                                len(incompatible_target_snapshots)))
+        else:
+            raise Exception("Target dataset exists, but has no snapshots. "
+                            "Use --destroy-incompatible-datasets to overwrite it.")
+
+    target_dataset.warning("Overwriting incompatible dataset.")
+
+    for snapshot in incompatible_target_snapshots:
+        snapshot.destroy(fail_exception=True)
 
 
 def _validate_resume_token(source_dataset: ZfsContainer, target_dataset: ZfsContainer,
