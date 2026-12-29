@@ -80,29 +80,28 @@ def _pre_clean(source_dataset: ZfsContainer, target_dataset: ZfsContainer,
 
 
 def _handle_incompatible_target(target_dataset: ZfsContainer, incompatible_target_snapshots: list[ZfsSnapshot],
+                                incompatible_target_bookmarks: list[ZfsBookmark],
                                 destroy_changes: bool, destroy_incompatible_snapshots: bool,
                                 destroy_incompatible_datasets: bool, has_common_snapshot: bool,
                                 is_resume: bool) -> None:
-    """destroy changes and incompatible snapshots on target before sync, or inform user what to do. (only call this if
-    there is something to transfer)
+    """destroy changes, incompatible snapshots and incompatible bookmarks on target before sync, or inform user what to
+    do. (only call this if there is something to transfer)
     """
 
     if not target_dataset.exists:
         # no target yet, so everything ok
         return
 
-    if not incompatible_target_snapshots and has_common_snapshot:
+    if not incompatible_target_snapshots and not incompatible_target_bookmarks and has_common_snapshot:
         # nice existing target with compatible common snapshot. only changes after the latest snapshot can be in the way.
-        if int(target_dataset.properties['written']) != 0:
-            if not destroy_changes:
-                raise Exception("Target was changed after its latest snapshot. "
-                                "Use --destroy-changes to discard these changes.")
+        if int(target_dataset.properties['written']) == 0:
+            return
 
-            target_dataset.warning("Discarding changes after latest snapshot")
-            target_dataset.rollback()
-        return
+        if not destroy_changes:
+            raise Exception("Target was changed after its latest snapshot. "
+                            "Use --destroy-changes to discard these changes.")
 
-    if not incompatible_target_snapshots and is_resume and len(target_dataset.snapshots) == 0:
+    elif not incompatible_target_snapshots and is_resume and len(target_dataset.snapshots) == 0:
         # its a dataset from an incremental send we probably can resume, so its fine
         return
 
@@ -112,11 +111,21 @@ def _handle_incompatible_target(target_dataset: ZfsContainer, incompatible_targe
     for snapshot in incompatible_target_snapshots:
         snapshot.warning("Incompatible snapshot")
 
+    for bookmark in incompatible_target_bookmarks:
+        bookmark.warning("Incompatible bookmark")
+
     if has_common_snapshot:
-        # we just need to go back to the common snapshot
+        # we just need to roll back to the latest snapshot that stays. (the common snapshot, or a newer compatible one)
         if not destroy_incompatible_snapshots:
-            raise Exception("Target has incompatible snapshots after the common snapshot. "
-                            "Use --destroy-incompatible-snapshots to destroy them.")
+            if incompatible_target_snapshots:
+                raise Exception("Target has incompatible snapshots after the common snapshot. "
+                                "Use --destroy-incompatible-snapshots to destroy them.")
+            if incompatible_target_bookmarks:
+                raise Exception("Target has bookmarks that are newer than its latest snapshot, so it can't be rolled "
+                                "back. Use --destroy-incompatible-snapshots to destroy them.")
+
+        if not incompatible_target_snapshots:
+            target_dataset.warning("Discarding changes after latest snapshot")
     else:
         # no common snapshot, so the whole dataset is incompatible
 
@@ -142,6 +151,9 @@ def _handle_incompatible_target(target_dataset: ZfsContainer, incompatible_targe
 
     for snapshot in incompatible_target_snapshots:
         snapshot.destroy(fail_exception=True)
+
+    for bookmark in incompatible_target_bookmarks:
+        bookmark.destroy(fail_exception=True)
 
     # the changes inside the destroyed snapshots are still in the dataset itself. (does nothing if there are no
     # snapshots left)
@@ -176,7 +188,7 @@ def _plan_sync(source_dataset: ZfsContainer, target_dataset: ZfsContainer, also_
                guid_check: bool, raw: bool, bookmark_tag: str, no_clone: bool, target_path: str | None,
                strip_path: int, required_snapshots: set[ZfsSnapshot] | None = None
                ) -> tuple[ZfsSnapshot | ZfsBookmark | None, bool, list[ZfsSnapshot], list[ZfsSnapshot],
-                          list[ZfsSnapshot], list[ZfsSnapshot]]:
+                          list[ZfsSnapshot], list[ZfsSnapshot], list[ZfsBookmark]]:
     """Determine at what snapshot to start syncing to target_dataset and what to sync and what to keep.
 
     Returns:
@@ -187,6 +199,7 @@ def _plan_sync(source_dataset: ZfsContainer, target_dataset: ZfsContainer, also_
             - list[ZfsSnapshot]: Our obsolete target snapshots, after transfer is done. (will be thinned asap)
             - list[ZfsSnapshot]: Transfer target snapshots. These need to be transferred.
             - list[ZfsSnapshot]: Incompatible target snapshots. Target snapshots that are in the way, after the common snapshot. (need to be destroyed to continue)
+            - list[ZfsBookmark]: Incompatible target bookmarks. Target bookmarks that prevent a necessary rollback. (need to be destroyed to continue)
     """
 
     ### 1: determine common and start snapshot if target already exists:
@@ -197,6 +210,7 @@ def _plan_sync(source_dataset: ZfsContainer, target_dataset: ZfsContainer, also_
         incompatible_target_snapshots = target_dataset.find_incompatible_snapshots(target_common_snapshot, raw)
     else:
         source_common_snapshot = None
+        target_common_snapshot = None
         incompatible_target_snapshots = []
 
     # let thinner decide whats obsolete on source after the transfer is done
@@ -258,7 +272,19 @@ def _plan_sync(source_dataset: ZfsContainer, target_dataset: ZfsContainer, also_
     target_transfers = [target_keep for target_keep in target_keeps
                         if not target_keep.exists or target_keep in incompatible_target_snapshots]
 
-    ### 5: no common snapshot, but the source is a clone? then the origin acts as the common snapshot:
+    ### 5: determine which target bookmarks are in the way
+    # A bookmark is no problem for zfs recv, it only prevents a rollback to an older snapshot. (without a common snapshot
+    # there is no rollback: zfs recv -F overwrites the dataset)
+    incompatible_target_bookmarks: list[ZfsBookmark] = []
+    if (target_transfers and target_common_snapshot is not None
+            and (incompatible_target_snapshots or int(target_dataset.properties['written']) != 0)):
+        # we roll back to the latest snapshot that still exists after _pre_clean, which never destroys the common snapshot
+        staying_target_snapshots = [snapshot for snapshot in target_dataset.snapshots
+                                    if snapshot == target_common_snapshot
+                                    or snapshot not in incompatible_target_snapshots + target_obsoletes]
+        incompatible_target_bookmarks = target_dataset.find_newer_bookmarks(staying_target_snapshots[-1])
+
+    ### 6: no common snapshot, but the source is a clone? then the origin acts as the common snapshot:
     # the first send becomes an incremental from the origin, so zfs recv reconstructs the clone
     # relationship on the target.
     is_clone_origin = False
@@ -268,7 +294,7 @@ def _plan_sync(source_dataset: ZfsContainer, target_dataset: ZfsContainer, also_
         is_clone_origin = source_common_snapshot is not None
 
     return (source_common_snapshot, is_clone_origin, source_obsoletes, target_obsoletes, target_transfers,
-            incompatible_target_snapshots)
+            incompatible_target_snapshots, incompatible_target_bookmarks)
 
 
 def _active_properties(source_dataset: ZfsContainer, filter_properties: list[str], set_properties: list[str],
@@ -371,7 +397,7 @@ def sync_snapshots(source_dataset: ZfsContainer,
             raw = True
 
     (source_common_snapshot, is_clone_origin, source_obsoletes, target_obsoletes, target_transfers,
-     incompatible_target_snapshots) = \
+     incompatible_target_snapshots, incompatible_target_bookmarks) = \
         _plan_sync(source_dataset, target_dataset=target_dataset, also_other_snapshots=also_other_snapshots,
                    guid_check=guid_check, raw=raw, bookmark_tag=bookmark_tag,
                    no_clone=no_clone, target_path=target_path, strip_path=strip_path,
@@ -400,7 +426,7 @@ def sync_snapshots(source_dataset: ZfsContainer,
     has_common_snapshot = source_common_snapshot is not None and not is_clone_origin
 
     # handle incompatible stuff on target
-    _handle_incompatible_target(target_dataset, incompatible_target_snapshots,
+    _handle_incompatible_target(target_dataset, incompatible_target_snapshots, incompatible_target_bookmarks,
                                 destroy_changes=destroy_changes,
                                 destroy_incompatible_snapshots=destroy_incompatible_snapshots,
                                 destroy_incompatible_datasets=destroy_incompatible_datasets,

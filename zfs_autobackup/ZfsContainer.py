@@ -126,6 +126,15 @@ class ZfsContainer(ZfsDataset):
 
         return ret
 
+    def find_newer_bookmarks(self, snapshot: ZfsSnapshot) -> list[ZfsBookmark]:
+        """returns the bookmarks that are newer than this snapshot. ZFS can't roll back to the snapshot while they exist.
+        A bookmark of the snapshot itself is not newer.
+        """
+
+        snapshot_createtxg = int(snapshot.properties['createtxg'])
+        return [bookmark for bookmark in self.bookmarks
+                if int(bookmark.properties['createtxg']) > snapshot_createtxg]
+
     @property
     def written_since_ours(self) -> int:
         """get number of bytes written since our last snapshot"""

@@ -75,6 +75,71 @@ def test_incompatible_snapshots_with_the_same_name_are_replaced(env: ZfsTestEnvi
     assert env.target.property("data", "guid", at=1) == env.source.property("data", "guid", at=1)
 
 
+@pytest.mark.parametrize("keep_snapshot", [False, True], ids=["snapshot_destroyed", "snapshot_exists"])
+def test_newer_bookmark_blocks_the_rollback(env: ZfsTestEnvironment, keep_snapshot: bool):
+    """For example of a second backup, that uses our target as its source. ZFS can't roll back past a bookmark."""
+    env.source.create("data")
+    env.backup(at=0)
+    env.target.write("data")
+    env.target.snapshot("data@other")
+    env.shell("zfs bookmark {} {}".format(env.target.name("data@other"), env.target.name("data#other_bookmark")))
+    if not keep_snapshot:
+        env.target.destroy("data@other")
+    env.target.write("data")
+
+    # always name the option that is really needed, also if --destroy-changes is not specified yet
+    for insufficient_options in ([], ["--destroy-changes"]):
+        output = env.backup("--allow-empty", *insufficient_options, at=1, fails=True)
+        assert "#other_bookmark: Incompatible bookmark" in output
+        assert "Use --destroy-incompatible-snapshots" in output
+        assert env.target.bookmarks("data") == ["other_bookmark"]
+        assert env.target.has_written_data("data")
+
+    env.backup("--allow-empty", "--destroy-incompatible-snapshots", at=2)
+    assert env.target.bookmarks("data") == []
+    assert env.target.snapshots("data") == [0, 1, 2]
+    assert not env.target.has_written_data("data")
+
+
+def test_bookmarks_that_are_not_in_the_way_are_never_destroyed(env: ZfsTestEnvironment):
+    env.source.create("data")
+    env.backup(at=0)
+    env.shell("zfs bookmark {} {}".format(env.target.name("data", at=0), env.target.name("data#of_latest")))
+    env.target.write("data")
+
+    # a bookmark of the snapshot that we roll back to is no problem
+    env.backup("--allow-empty", "--destroy-changes", at=1)
+    assert env.target.bookmarks("data") == ["of_latest"]
+
+    # a newer bookmark is no problem if there is nothing to roll back
+    env.target.snapshot("data@other")
+    env.shell("zfs bookmark {} {}".format(env.target.name("data@other"), env.target.name("data#newer")))
+    env.target.destroy("data@other")
+    env.backup("--allow-empty", "--destroy-incompatible-snapshots", at=2)
+
+    assert env.target.bookmarks("data") == ["of_latest", "newer"]
+    assert env.target.snapshots("data") == [0, 1, 2]
+
+
+def test_bookmark_of_a_compatible_snapshot_is_never_destroyed(env: ZfsTestEnvironment):
+    """We roll back to the compatible snapshot, so its bookmark is not in the way. It is newer than the common snapshot."""
+    env.source.create("data")
+    env.backup(at=0)
+    env.target.snapshot("data@compatible")
+    env.shell("zfs bookmark {} {}".format(env.target.name("data@compatible"), env.target.name("data#of_compatible")))
+    env.target.write("data")
+
+    # this would fail if the bookmark was seen as incompatible
+    env.backup("--allow-empty", "--destroy-changes", at=1)
+    assert env.target.bookmarks("data") == ["of_compatible"]
+
+    env.target.write("data")
+    env.backup("--allow-empty", "--destroy-incompatible-snapshots", at=2)
+    assert env.target.bookmarks("data") == ["of_compatible"]
+    assert env.target.snapshots("data") == [0, "compatible", 1, 2]
+    assert not env.target.has_written_data("data")
+
+
 @pytest.mark.parametrize("block_destroy_command, expected_error", [
     ("zfs clone {snapshot} {target_path}/clone", "snapshot has dependent clones"),
     ("zfs hold keep {snapshot}", "it's being held"),
@@ -110,6 +175,29 @@ def test_no_common_snapshot(env: ZfsTestEnvironment):
     # starts over, with the snapshot that the failed run already made
     assert "Overwriting incompatible dataset" in env.backup("--destroy-incompatible-datasets", at=2)
     assert env.target.snapshots("data") == [1]
+
+
+def test_no_common_snapshot_with_a_bookmark_on_the_target(env: ZfsTestEnvironment):
+    """There is nothing to roll back to. ZFS can overwrite the dataset while it has bookmarks, so we leave them."""
+    env.source.create("data")
+    env.target.create("data")
+    env.target.write("data")
+    env.target.snapshot("data@unrelated")
+    env.shell("zfs bookmark {} {}".format(env.target.name("data@unrelated"), env.target.name("data#of_unrelated")))
+
+    output = env.backup("--destroy-incompatible-snapshots", at=0, fails=True)
+    assert "Use --destroy-incompatible-datasets" in output
+    assert env.target.snapshots("data") == ["unrelated"]
+    assert env.target.bookmarks("data") == ["of_unrelated"]
+
+    env.backup("--destroy-incompatible-datasets", at=1)
+    assert env.target.snapshots("data") == [0]
+    assert env.target.bookmarks("data") == ["of_unrelated"]
+    assert not env.target.has_written_data("data")
+
+    # the old bookmark is also no problem for the next backups
+    env.backup("--allow-empty", at=2)
+    assert env.target.snapshots("data") == [0, 2]
 
 
 def test_origin_and_clone_are_both_incompatible(env: ZfsTestEnvironment):

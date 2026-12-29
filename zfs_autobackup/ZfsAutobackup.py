@@ -120,7 +120,8 @@ class ZfsAutobackup(ZfsAuto):
                                 'prevent changes by setting the readonly property on the target_path to on)')
         group.add_argument('--destroy-incompatible-snapshots', action='store_true',
                            help='Destroy incompatible target snapshots that are newer than the common snapshot, also '
-                                'if they were not made by this tool. Use with care! (implies --destroy-changes)')
+                                'if they were not made by this tool. Also destroys target bookmarks that prevent the '
+                                'rollback. Use with care! (implies --destroy-changes)')
         group.add_argument('--destroy-incompatible-datasets', action='store_true',
                            help='DANGER: Overwrite existing target datasets that have no common snapshot, destroying '
                                 'ALL their snapshots and data. (implies --destroy-incompatible-snapshots. Useful to '
